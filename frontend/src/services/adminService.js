@@ -1,0 +1,37 @@
+import api from './api';
+
+export const adminService = {
+  async getDashboard() {
+    const { data } = await api.get('/admin/dashboard');
+    return data;
+  },
+  async listDonations() {
+    const { data } = await api.get('/admin/donations');
+    return data;
+  },
+  async listVolunteers() {
+    const { data } = await api.get('/admin/volunteers');
+    return data;
+  },
+  async updateVolunteerStatus(id, status) {
+    const { data } = await api.patch(`/admin/volunteers/${id}/status`, { status });
+    return data;
+  },
+  async deleteVolunteer(id) {
+    return api.delete(`/admin/volunteers/${id}`);
+  },
+  async createProgramme(payload) {
+    const { data } = await api.post('/admin/programmes', payload);
+    return data;
+  },
+  async deleteProgramme(id) {
+    return api.delete(`/admin/programmes/${id}`);
+  },
+  async createCampaign(payload) {
+    const { data } = await api.post('/admin/campaigns', payload);
+    return data;
+  },
+  async deleteCampaign(id) {
+    return api.delete(`/admin/campaigns/${id}`);
+  }
+};

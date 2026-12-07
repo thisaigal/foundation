@@ -1,0 +1,225 @@
+CREATE DATABASE IF NOT EXISTS ngo_platform_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
+USE ngo_platform_db;
+
+CREATE TABLE IF NOT EXISTS roles (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(50) NOT NULL UNIQUE
+);
+
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  full_name VARCHAR(120) NOT NULL,
+  email VARCHAR(150) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  role_id BIGINT NOT NULL,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT fk_users_role FOREIGN KEY (role_id) REFERENCES roles(id)
+);
+
+CREATE TABLE IF NOT EXISTS programmes (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  slug VARCHAR(120) NOT NULL UNIQUE,
+  title VARCHAR(180) NOT NULL,
+  short_description VARCHAR(400) NOT NULL,
+  overview TEXT,
+  problems_addressed TEXT,
+  objectives TEXT,
+  activities_services TEXT,
+  target_beneficiaries VARCHAR(255),
+  implementation_approach TEXT,
+  hero_image_url VARCHAR(255),
+  published BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS institutions (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  code VARCHAR(30) NOT NULL UNIQUE,
+  slug VARCHAR(100) NOT NULL UNIQUE,
+  name VARCHAR(200) NOT NULL,
+  tagline VARCHAR(255),
+  introduction TEXT,
+  mission_objectives TEXT,
+  services TEXT,
+  activities TEXT,
+  contact_email VARCHAR(150),
+  contact_phone VARCHAR(40),
+  location VARCHAR(255),
+  hero_image_url VARCHAR(255),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS campaigns (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  programme_id BIGINT,
+  slug VARCHAR(140) NOT NULL UNIQUE,
+  title VARCHAR(200) NOT NULL,
+  summary VARCHAR(450),
+  description TEXT,
+  goal_amount DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  raised_amount DECIMAL(14,2) NOT NULL DEFAULT 0.00,
+  status VARCHAR(40) NOT NULL DEFAULT 'ACTIVE',
+  featured BOOLEAN NOT NULL DEFAULT FALSE,
+  start_date DATE,
+  end_date DATE,
+  image_url VARCHAR(255),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_campaigns_programme FOREIGN KEY (programme_id) REFERENCES programmes(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS donations (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  donor_user_id BIGINT NULL,
+  campaign_id BIGINT NULL,
+  programme_id BIGINT NULL,
+  donor_name VARCHAR(140) NOT NULL,
+  donor_email VARCHAR(150) NOT NULL,
+  donor_phone VARCHAR(40),
+  amount DECIMAL(14,2) NOT NULL,
+  frequency VARCHAR(30) NOT NULL DEFAULT 'ONE_TIME',
+  purpose VARCHAR(180),
+  status VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_donations_user FOREIGN KEY (donor_user_id) REFERENCES users(id) ON DELETE SET NULL,
+  CONSTRAINT fk_donations_campaign FOREIGN KEY (campaign_id) REFERENCES campaigns(id) ON DELETE SET NULL,
+  CONSTRAINT fk_donations_programme FOREIGN KEY (programme_id) REFERENCES programmes(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS transactions (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  donation_id BIGINT NOT NULL UNIQUE,
+  gateway_order_id VARCHAR(120) NOT NULL UNIQUE,
+  gateway_payment_id VARCHAR(120) UNIQUE,
+  signature_hash VARCHAR(255),
+  payment_status VARCHAR(40) NOT NULL DEFAULT 'CREATED',
+  verified_at TIMESTAMP NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_transactions_donation FOREIGN KEY (donation_id) REFERENCES donations(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS volunteers (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  full_name VARCHAR(140) NOT NULL,
+  email VARCHAR(150) NOT NULL,
+  phone VARCHAR(40) NOT NULL,
+  city VARCHAR(100),
+  area_of_interest VARCHAR(140),
+  availability VARCHAR(80),
+  motivation TEXT,
+  status VARCHAR(30) NOT NULL DEFAULT 'PENDING',
+  applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS partnerships (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  organisation_name VARCHAR(180) NOT NULL,
+  contact_person VARCHAR(140) NOT NULL,
+  contact_email VARCHAR(150) NOT NULL,
+  contact_phone VARCHAR(40),
+  partnership_type VARCHAR(80) NOT NULL,
+  proposal_summary TEXT,
+  status VARCHAR(30) NOT NULL DEFAULT 'NEW',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS news (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  slug VARCHAR(160) NOT NULL UNIQUE,
+  title VARCHAR(220) NOT NULL,
+  category VARCHAR(60) NOT NULL,
+  summary VARCHAR(450),
+  content TEXT NOT NULL,
+  image_url VARCHAR(255),
+  author_id BIGINT,
+  published BOOLEAN NOT NULL DEFAULT TRUE,
+  published_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_news_author FOREIGN KEY (author_id) REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS gallery (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  institution_id BIGINT NULL,
+  media_type VARCHAR(20) NOT NULL DEFAULT 'IMAGE',
+  title VARCHAR(180) NOT NULL,
+  category VARCHAR(80),
+  file_url VARCHAR(255) NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_gallery_institution FOREIGN KEY (institution_id) REFERENCES institutions(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS impact_statistics (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  metric_key VARCHAR(80) NOT NULL UNIQUE,
+  label VARCHAR(120) NOT NULL,
+  metric_value BIGINT NOT NULL DEFAULT 0,
+  display_suffix VARCHAR(20),
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS success_stories (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  programme_id BIGINT NULL,
+  title VARCHAR(200) NOT NULL,
+  beneficiary_label VARCHAR(140),
+  location VARCHAR(120),
+  summary TEXT NOT NULL,
+  image_url VARCHAR(255),
+  published BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_stories_programme FOREIGN KEY (programme_id) REFERENCES programmes(id) ON DELETE SET NULL
+);
+
+CREATE TABLE IF NOT EXISTS contact_messages (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(140) NOT NULL,
+  email VARCHAR(150) NOT NULL,
+  phone VARCHAR(40),
+  subject VARCHAR(180),
+  message TEXT NOT NULL,
+  status VARCHAR(30) NOT NULL DEFAULT 'UNREAD',
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS testimonials (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  author_name VARCHAR(140) NOT NULL,
+  role_label VARCHAR(120),
+  quote TEXT NOT NULL,
+  published BOOLEAN NOT NULL DEFAULT TRUE,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  email VARCHAR(150) NOT NULL UNIQUE,
+  active BOOLEAN NOT NULL DEFAULT TRUE,
+  subscribed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS media_files (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  original_name VARCHAR(255) NOT NULL,
+  storage_path VARCHAR(255) NOT NULL,
+  mime_type VARCHAR(100),
+  size_bytes BIGINT,
+  uploaded_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS audit_logs (
+  id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  admin_user_id BIGINT NULL,
+  action VARCHAR(100) NOT NULL,
+  entity_name VARCHAR(80) NOT NULL,
+  entity_id BIGINT,
+  details VARCHAR(500),
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_audit_admin FOREIGN KEY (admin_user_id) REFERENCES users(id) ON DELETE SET NULL
+);
+
+CREATE INDEX idx_donations_status ON donations(status);
+CREATE INDEX idx_campaigns_status ON campaigns(status);
+CREATE INDEX idx_volunteers_status ON volunteers(status);
+CREATE INDEX idx_news_category ON news(category);

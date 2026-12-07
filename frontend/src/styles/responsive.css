@@ -1,0 +1,22 @@
+@media (max-width: 767.98px) {
+  .mega-menu-dropdown {
+    min-width: 100%;
+  }
+  .admin-sidebar {
+    min-height: auto;
+  }
+  .hero-banner { min-height: auto; }
+  .hero-banner h1 { font-size: clamp(2.5rem, 8vw, 4rem); }
+  .navbar-collapse { padding-top: 1rem; }
+  .navbar-nav { align-items: stretch; }
+  .navbar .nav-item { display: block; }
+  .navbar .navbar-nav + .d-flex { margin-top: .75rem; }
+}
+
+@media (max-width: 575.98px) {
+  .hero-banner { padding: 2rem 0; }
+  .hero-banner .btn { width: 100%; }
+  .hero-trust { width: 100%; }
+  .navbar-brand { font-size: .95rem; }
+  .campaign-metrics strong { font-size: .78rem; }
+}

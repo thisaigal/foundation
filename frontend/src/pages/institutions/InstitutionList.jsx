@@ -1,0 +1,26 @@
+import React from 'react';
+import { useAuth } from '../../context/AuthContext';
+import InstitutionCard from '../../components/cards/InstitutionCard';
+
+export default function InstitutionList() {
+  const { institutions } = useAuth();
+  return (
+    <div>
+      <div className="bg-ngo-primary text-white py-5">
+        <div className="container">
+          <h1 className="fw-bold mb-2">Our Specialised Institutions</h1>
+          <p className="text-white-50 mb-0">CEDIS, SAYN Wellness Centre, BCT Dyslexia Academy, and SUGAM Development Mission.</p>
+        </div>
+      </div>
+      <div className="container py-5">
+        <div className="row g-4">
+          {institutions.map((inst) => (
+            <div key={inst.id} className="col-md-6">
+              <InstitutionCard institution={inst} />
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
