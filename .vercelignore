@@ -1,0 +1,12 @@
+.git
+.env
+.env.*
+backend
+database
+deployment
+docs
+testing
+docker-compose.yml
+frontend/node_modules
+frontend/dist
+frontend/.vite
