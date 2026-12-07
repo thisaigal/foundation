@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import DataTable from '../components/DataTable';
 import StatusBadge from '../../components/common/StatusBadge';
 import { REQUEST_STATUSES } from '../../data/helpData';
+import { sanitizeImageUrl } from '../../utils/security';
 
 function SectionHeader({ eyebrow, title, description }) {
   return <div className="mb-4"><span className="admin-eyebrow">{eyebrow}</span><h3 className="fw-bold text-ngo-primary mb-1">{title}</h3><p className="text-muted mb-0">{description}</p></div>;
@@ -12,23 +13,50 @@ export function AdminGallery() {
   const { childrenPhotos, setChildrenPhotos } = useAuth();
   const [title, setTitle] = useState('');
   const [src, setSrc] = useState('');
+  const [uploadError, setUploadError] = useState('');
 
   const addPhoto = (e) => {
     e.preventDefault();
+    setUploadError('');
     if (!title.trim() || !src.trim()) return;
-    setChildrenPhotos((photos) => [{ id: Date.now(), title: title.trim(), src: src.trim(), category: 'Children' }, ...photos]);
+    const safeSrc = sanitizeImageUrl(src, '');
+    if (!safeSrc) {
+      setUploadError('Please enter a valid relative (/images/...) or https:// image URL.');
+      return;
+    }
+    setChildrenPhotos((photos) => [{ id: Date.now(), title: title.trim(), src: safeSrc, category: 'Children' }, ...photos]);
     setTitle('');
     setSrc('');
   };
 
   const importPhotos = (e) => {
+    setUploadError('');
     const files = Array.from(e.target.files || []);
-    setChildrenPhotos((photos) => [...files.map((file, index) => ({ id: `${Date.now()}-${index}`, title: file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' '), src: URL.createObjectURL(file), category: 'Imported' })), ...photos]);
+    files.forEach((file, index) => {
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type) || file.size > 2 * 1024 * 1024) {
+        setUploadError('Skipped unsupported or >2MB file(s). Only PNG, JPEG, and WEBP under 2 MB are allowed.');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        const safeSrc = typeof reader.result === 'string' ? sanitizeImageUrl(reader.result, '') : '';
+        if (safeSrc) {
+          setChildrenPhotos((photos) => [{
+            id: `${Date.now()}-${index}`,
+            title: file.name.replace(/\.[^/.]+$/, '').replace(/[-_]/g, ' '),
+            src: safeSrc,
+            category: 'Imported'
+          }, ...photos]);
+        }
+      };
+      reader.readAsDataURL(file);
+    });
     e.target.value = '';
   };
 
   return <div>
     <SectionHeader eyebrow="Content studio" title="Children Photo Management" description="Create new photo entries or import field photos for the children’s gallery." />
+    {uploadError && <div className="alert alert-danger py-2 small">{uploadError}</div>}
     <div className="row g-4 mb-4">
       <div className="col-lg-7"><div className="card ngo-card p-4 h-100 admin-action-card"><div className="d-flex gap-3 align-items-start mb-3"><span className="admin-card-icon">＋</span><div><h5 className="fw-bold mb-1">Create a photo entry</h5><p className="text-muted small mb-0">Add a hosted image with a clear caption.</p></div></div><form onSubmit={addPhoto}><input className="form-control mb-2" placeholder="Photo title" value={title} onChange={(e) => setTitle(e.target.value)} required /><input className="form-control mb-3" type="text" placeholder="Image URL (https://... or /images/...)" value={src} onChange={(e) => setSrc(e.target.value)} required /><button className="btn btn-ngo-primary">Add photo to gallery</button></form></div></div>
       <div className="col-lg-5"><div className="card ngo-card p-4 h-100 admin-action-card"><div className="d-flex gap-3 align-items-start mb-3"><span className="admin-card-icon admin-card-icon--teal">↑</span><div><h5 className="fw-bold mb-1">Import children photos</h5><p className="text-muted small mb-0">Select one or more JPG, PNG, or WEBP files.</p></div></div><label className="upload-dropzone"><input type="file" accept="image/png,image/jpeg,image/webp" multiple onChange={importPhotos} /> <span className="fw-semibold">Choose photos to import</span><small className="d-block text-muted mt-1">Captions use each filename</small></label></div></div>
@@ -156,7 +184,7 @@ export function AdminCampaigns() {
         raisedAmount: 0,
         status: 'ACTIVE',
         featured: false,
-        imageUrl: imageUrl.trim() || '/images/thisaigal/thisaigal_community_outreach2.jpeg'
+        imageUrl: sanitizeImageUrl(imageUrl, '/images/thisaigal/thisaigal_community_outreach2.jpeg')
       },
       ...prev
     ]);

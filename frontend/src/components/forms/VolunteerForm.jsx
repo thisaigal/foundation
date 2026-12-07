@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { volunteerService } from '../../services/volunteerService';
+import { validateEmail, validatePhone } from '../../utils/security';
 
 export default function VolunteerForm() {
   const { setVolunteers } = useAuth();
@@ -8,22 +9,44 @@ export default function VolunteerForm() {
     fullName: '', email: '', phone: '', city: '', areaOfInterest: 'Education & Learning', availability: 'Weekends', motivation: ''
   });
   const [feedback, setFeedback] = useState('');
+  const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setFeedback('');
+    setError('');
+    if (form.fullName.trim().length < 2) {
+      setError('Please enter your full name.');
+      return;
+    }
+    if (!validateEmail(form.email)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (!validatePhone(form.phone)) {
+      setError('Please enter a valid 10-15 digit phone number.');
+      return;
+    }
     try {
       const saved = await volunteerService.apply(form);
       setVolunteers((prev) => [saved, ...prev]);
-    } catch {
-      setVolunteers((prev) => [{ id: Date.now(), ...form, status: 'PENDING' }, ...prev]);
+      setFeedback('Thank you! Your volunteer application has been submitted with status PENDING.');
+      setForm({ fullName: '', email: '', phone: '', city: '', areaOfInterest: 'Education & Learning', availability: 'Weekends', motivation: '' });
+    } catch (err) {
+      if (!err?.response && import.meta.env.DEV && import.meta.env.VITE_ENABLE_LOCAL_DEMO === 'true') {
+        setVolunteers((prev) => [{ id: Date.now(), ...form, status: 'PENDING' }, ...prev]);
+        setFeedback('Thank you! Your volunteer application has been submitted with status PENDING.');
+        setForm({ fullName: '', email: '', phone: '', city: '', areaOfInterest: 'Education & Learning', availability: 'Weekends', motivation: '' });
+        return;
+      }
+      setError(err?.response?.data?.message || 'Unable to submit volunteer application right now. Please try again.');
     }
-    setFeedback('Thank you! Your volunteer application has been submitted with status PENDING.');
-    setForm({ fullName: '', email: '', phone: '', city: '', areaOfInterest: 'Education & Learning', availability: 'Weekends', motivation: '' });
   };
 
   return (
-    <form className="card ngo-card p-4" onSubmit={handleSubmit}>
+    <form className="card ngo-card p-4" onSubmit={handleSubmit} noValidate>
       <h4 className="fw-bold text-ngo-primary mb-3">Volunteer Registration</h4>
+      {error && <div className="alert alert-danger">{error}</div>}
       {feedback && <div className="alert alert-success">{feedback}</div>}
       <div className="row g-3">
         <div className="col-md-6">

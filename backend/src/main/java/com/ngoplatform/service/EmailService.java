@@ -1,5 +1,7 @@
 package com.ngoplatform.service;
 
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
@@ -7,6 +9,7 @@ import org.springframework.stereotype.Service;
 @Service
 public class EmailService {
 
+    private static final Logger log = LoggerFactory.getLogger(EmailService.class);
     private final JavaMailSender mailSender;
 
     public EmailService(JavaMailSender mailSender) {
@@ -20,8 +23,8 @@ public class EmailService {
             msg.setSubject(subject);
             msg.setText(body);
             mailSender.send(msg);
-        } catch (Exception ignored) {
-            // Gracefully skip if SMTP is not configured in local dev
+        } catch (Exception ex) {
+            log.warn("Email delivery skipped or failed for subject '{}': {}", subject, ex.getClass().getSimpleName());
         }
     }
 }

@@ -17,13 +17,23 @@ import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.time.Instant;
 import java.util.HexFormat;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Service
 public class AuthService {
+
+    private static final SecureRandom SECURE_RANDOM = new SecureRandom();
+    private static final int MAX_FAILED_ATTEMPTS = 5;
+    private static final long LOCKOUT_SECONDS = 300;
+    private static final int MAX_LOCK_ENTRIES = 10_000;
+
+    private final Map<String, AttemptRecord> failedLogins = new ConcurrentHashMap<>();
 
     private final AuthenticationManager authenticationManager;
     private final UserRepository userRepository;
@@ -54,10 +64,20 @@ public class AuthService {
 
     public AuthResponse login(LoginRequest request) {
         String identifier = request.email().trim();
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(identifier.toLowerCase(), request.password())
-        );
-        User user = userRepository.findByEmail(identifier.toLowerCase())
+        String lockKey = identifier.toLowerCase();
+        checkAccountLockout(lockKey);
+
+        try {
+            authenticationManager.authenticate(
+                    new UsernamePasswordAuthenticationToken(lockKey, request.password())
+            );
+        } catch (org.springframework.security.core.AuthenticationException ex) {
+            recordFailedLogin(lockKey);
+            throw ex;
+        }
+        failedLogins.remove(lockKey);
+
+        User user = userRepository.findByEmail(lockKey)
                 .or(() -> userRepository.findByUniqueIdIgnoreCase(identifier))
                 .orElseThrow();
         if (user.getUniqueId() == null || user.getUniqueId().isBlank()) {
@@ -114,7 +134,9 @@ public class AuthService {
     public Map<String, String> requestPasswordReset(String email) {
         String cleanEmail = email.trim().toLowerCase();
         userRepository.findByEmail(cleanEmail).ifPresent(user -> {
-            String rawToken = "RST-" + UUID.randomUUID().toString().substring(0, 10).toUpperCase();
+            byte[] randomBytes = new byte[24];
+            SECURE_RANDOM.nextBytes(randomBytes);
+            String rawToken = "RST-" + HexFormat.of().withUpperCase().formatHex(randomBytes);
             user.setResetTokenHash(sha256(rawToken));
             user.setResetTokenExpiresAt(Instant.now().plusSeconds(900));
             userRepository.save(user);
@@ -139,15 +161,53 @@ public class AuthService {
         user.setResetTokenHash(null);
         user.setResetTokenExpiresAt(null);
         userRepository.save(user);
+        failedLogins.remove(user.getEmail().toLowerCase());
         adminService.logAction(user.getId(), "PASSWORD_RESET_COMPLETED", "User", user.getId(), "Password updated securely");
         return Map.of("message", "Password has been reset securely. You may now sign in.");
     }
 
+    private void checkAccountLockout(String lockKey) {
+        AttemptRecord record = failedLogins.get(lockKey);
+        if (record != null && record.lockedUntilEpochSec > Instant.now().getEpochSecond()) {
+            long waitSec = record.lockedUntilEpochSec - Instant.now().getEpochSecond();
+            throw new IllegalArgumentException("Account temporarily locked due to repeated failed attempts. Retry in " + waitSec + " seconds.");
+        }
+    }
+
+    private void recordFailedLogin(String lockKey) {
+        long now = Instant.now().getEpochSecond();
+        if (failedLogins.size() >= MAX_LOCK_ENTRIES) {
+            failedLogins.entrySet().removeIf(e -> e.getValue().lockedUntilEpochSec < now && now - e.getValue().windowStartSec > LOCKOUT_SECONDS);
+        }
+        failedLogins.compute(lockKey, (k, existing) -> {
+            if (existing == null || now - existing.windowStartSec > LOCKOUT_SECONDS) {
+                AttemptRecord fresh = new AttemptRecord(now);
+                fresh.attempts.incrementAndGet();
+                return fresh;
+            }
+            int count = existing.attempts.incrementAndGet();
+            if (count >= MAX_FAILED_ATTEMPTS) {
+                existing.lockedUntilEpochSec = now + LOCKOUT_SECONDS;
+            }
+            return existing;
+        });
+    }
+
+    private static final class AttemptRecord {
+        final long windowStartSec;
+        final AtomicInteger attempts = new AtomicInteger(0);
+        volatile long lockedUntilEpochSec = 0;
+
+        AttemptRecord(long windowStartSec) {
+            this.windowStartSec = windowStartSec;
+        }
+    }
+
     private void validatePasswordComplexity(String password) {
-        if (password == null || password.length() < 8
+        if (password == null || password.length() < 8 || password.length() > 128
                 || !password.matches(".*[A-Za-z].*")
                 || !password.matches(".*\\d.*")) {
-            throw new IllegalArgumentException("Password must be at least 8 characters and include a letter and a number.");
+            throw new IllegalArgumentException("Password must be 8-128 characters and include a letter and a number.");
         }
     }
 

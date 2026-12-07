@@ -6,6 +6,8 @@ import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
@@ -20,6 +22,8 @@ import java.util.UUID;
 
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
+
+    private static final Logger log = LoggerFactory.getLogger(JwtAuthFilter.class);
 
     private final JwtService jwtService;
     private final SupabaseJwtService supabaseJwtService;
@@ -56,8 +60,9 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                     authenticateLocalJwt(jwt, request);
                 }
             }
-        } catch (Exception ignored) {
+        } catch (Exception ex) {
             // Invalid or expired JWT leaves SecurityContext unauthenticated
+            log.debug("JWT authentication skipped: {}", ex.getClass().getSimpleName());
         }
 
         filterChain.doFilter(request, response);
@@ -75,14 +80,18 @@ public class JwtAuthFilter extends OncePerRequestFilter {
         String fullName = null;
         String phone = null;
         String requestedRole = null;
+        boolean emailVerified = Boolean.TRUE.equals(claims.get("email_verified", Boolean.class));
         if (metaObj instanceof Map<?, ?> meta) {
             fullName = meta.get("full_name") instanceof String s ? s : null;
             phone = meta.get("phone") instanceof String s ? s : null;
             requestedRole = meta.get("role") instanceof String s ? s : null;
+            if (!emailVerified && Boolean.TRUE.equals(meta.get("email_verified"))) {
+                emailVerified = true;
+            }
         }
 
         User user = supabaseUserSyncService.syncOrProvisionUser(
-                supabaseAuthId, email, fullName, phone, requestedRole
+                supabaseAuthId, email, fullName, phone, requestedRole, emailVerified
         );
         if (!user.isActive()) {
             return;

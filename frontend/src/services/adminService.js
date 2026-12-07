@@ -5,6 +5,10 @@ export const adminService = {
     const { data } = await api.get('/admin/dashboard');
     return data;
   },
+  async getReportRecords() {
+    const { data } = await api.get('/admin/reports/records');
+    return data;
+  },
   async listDonations() {
     const { data } = await api.get('/admin/donations');
     return data;

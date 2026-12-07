@@ -374,9 +374,9 @@ export function ForgotPasswordPage() {
         {result && (
           <div className="alert alert-success small">
             <div>{result.message}</div>
-            {result.demoResetToken && (
+            {import.meta.env.DEV && result.demoResetToken && (
               <div className="mt-2 pt-2 border-top">
-                Demo reset token: <code>{result.demoResetToken}</code>{' '}
+                Dev reset token: <code>{result.demoResetToken}</code>{' '}
                 <div className="mt-2">
                   <Link to={`/reset-password?token=${encodeURIComponent(result.demoResetToken)}`} className="btn btn-ngo-teal btn-sm">
                     Continue to Reset Password &rarr;

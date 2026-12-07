@@ -1,27 +1,54 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { volunteerService } from '../../services/volunteerService';
+import { validateEmail, validatePhone } from '../../utils/security';
 
 export default function ContactForm() {
   const { setEnquiries } = useAuth();
   const [form, setForm] = useState({ name: '', email: '', phone: '', subject: '', message: '' });
   const [feedback, setFeedback] = useState('');
+  const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setFeedback('');
+    setError('');
+    if (form.name.trim().length < 2) {
+      setError('Please enter your name.');
+      return;
+    }
+    if (!validateEmail(form.email)) {
+      setError('Please enter a valid email address.');
+      return;
+    }
+    if (form.phone && !validatePhone(form.phone)) {
+      setError('Please enter a valid 10-15 digit phone number.');
+      return;
+    }
+    if (form.message.trim().length < 5) {
+      setError('Please enter a message of at least 5 characters.');
+      return;
+    }
     try {
       const saved = await volunteerService.submitContact(form);
       setEnquiries((prev) => [saved, ...prev]);
-    } catch {
-      setEnquiries((prev) => [{ id: Date.now(), ...form, status: 'UNREAD' }, ...prev]);
+      setFeedback('Your message has been sent. Our team will respond within 1–2 business days.');
+      setForm({ name: '', email: '', phone: '', subject: '', message: '' });
+    } catch (err) {
+      if (!err?.response && import.meta.env.DEV && import.meta.env.VITE_ENABLE_LOCAL_DEMO === 'true') {
+        setEnquiries((prev) => [{ id: Date.now(), ...form, status: 'UNREAD' }, ...prev]);
+        setFeedback('Your message has been sent. Our team will respond within 1–2 business days.');
+        setForm({ name: '', email: '', phone: '', subject: '', message: '' });
+        return;
+      }
+      setError(err?.response?.data?.message || 'Unable to send your enquiry right now. Please try again later.');
     }
-    setFeedback('Your message has been sent. Our team will respond within 1–2 business days.');
-    setForm({ name: '', email: '', phone: '', subject: '', message: '' });
   };
 
   return (
-    <form className="card ngo-card p-4" onSubmit={handleSubmit}>
+    <form className="card ngo-card p-4" onSubmit={handleSubmit} noValidate>
       <h4 className="fw-bold text-ngo-primary mb-3">Send an Enquiry</h4>
+      {error && <div className="alert alert-danger">{error}</div>}
       {feedback && <div className="alert alert-success">{feedback}</div>}
       <div className="row g-3">
         <div className="col-md-6">

@@ -7,11 +7,13 @@ import CampaignCard from '../../components/cards/CampaignCard';
 import InstitutionCard from '../../components/cards/InstitutionCard';
 import NewsCard from '../../components/cards/NewsCard';
 import { URGENT_DONATION_REQUIREMENTS } from '../../data/platformData';
+import { sanitizeImageUrl, sanitizeNavigationLink, validateEmail } from '../../utils/security';
 
 export default function Home() {
   const { programmes, institutions, campaigns, news, impactStats, stories, setSubscribers, homeBanner, bannerPosters } = useAuth();
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [subMessage, setSubMessage] = useState('');
+  const [subError, setSubError] = useState('');
   const [savedPosterIds, setSavedPosterIds] = useState([]);
 
   const featuredCampaign = campaigns.find((c) => c.featured) || campaigns[0];
@@ -100,15 +102,30 @@ export default function Home() {
 
   const handleSubscribe = async (e) => {
     e.preventDefault();
-    if (!newsletterEmail.trim()) return;
-    try {
-      await volunteerService.subscribeNewsletter(newsletterEmail);
-    } catch {
-      // Offline demo fallback
+    setSubMessage('');
+    setSubError('');
+    if (!validateEmail(newsletterEmail)) {
+      setSubError('Please enter a valid email address.');
+      return;
     }
-    setSubscribers((prev) => [{ id: Date.now(), email: newsletterEmail, active: true }, ...prev]);
-    setSubMessage('Subscribed to monthly impact updates.');
-    setNewsletterEmail('');
+    try {
+      await volunteerService.subscribeNewsletter(newsletterEmail.trim().toLowerCase());
+      setSubscribers((prev) => [{ id: Date.now(), email: newsletterEmail.trim().toLowerCase(), active: true }, ...prev]);
+      setSubMessage('Subscribed to monthly impact updates.');
+      setNewsletterEmail('');
+    } catch (err) {
+      if (err?.response) {
+        setSubError(err.response?.data?.message || 'Unable to subscribe with that email.');
+        return;
+      }
+      if (import.meta.env.DEV && import.meta.env.VITE_ENABLE_LOCAL_DEMO === 'true') {
+        setSubscribers((prev) => [{ id: Date.now(), email: newsletterEmail.trim().toLowerCase(), active: true }, ...prev]);
+        setSubMessage('Subscribed to monthly impact updates.');
+        setNewsletterEmail('');
+        return;
+      }
+      setSubError('Subscription service is currently unavailable. Please try again later.');
+    }
   };
 
   return (
@@ -150,7 +167,7 @@ export default function Home() {
                   <div className="position-relative hero-poster-media">
                     <img
                       key={activePoster.id}
-                      src={activePoster.imageUrl || '/images/thisaigal/thisaigal_community_outreach2.jpeg'}
+                      src={sanitizeImageUrl(activePoster.imageUrl, '/images/thisaigal/thisaigal_community_outreach2.jpeg')}
                       alt={activePoster.title}
                       className="w-100 hero-poster-image"
                     />
@@ -194,7 +211,7 @@ export default function Home() {
                       </div>
                     </div>
                     <div className="mt-auto hero-poster-footer">
-                      <Link to={activePoster.ctaLink || '/donate'} className="btn btn-ngo-teal w-100">
+                      <Link to={sanitizeNavigationLink(activePoster.ctaLink, '/donate')} className="btn btn-ngo-teal w-100">
                         {activePoster.ctaText || 'Support Campaign'} &rarr;
                       </Link>
                       {posterList.length > 1 && (
@@ -465,6 +482,7 @@ export default function Home() {
               <form className="card ngo-card p-4 h-100" onSubmit={handleSubscribe}>
                 <h3 className="fw-bold text-ngo-primary">Subscribe to Our Newsletter</h3>
                 <p className="text-muted small">Receive verified campaign updates and annual impact reports.</p>
+                {subError && <div className="alert alert-danger py-2 small">{subError}</div>}
                 {subMessage && <div className="alert alert-success py-2 small">{subMessage}</div>}
                 <div className="input-group">
                   <input

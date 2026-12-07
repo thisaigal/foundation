@@ -31,6 +31,9 @@ public class ProgrammeService {
     }
 
     public void delete(Long id) {
+        if (!repo.existsById(id)) {
+            throw new ResourceNotFoundException("Programme not found: " + id);
+        }
         repo.deleteById(id);
     }
 }

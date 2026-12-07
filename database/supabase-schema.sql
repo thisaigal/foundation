@@ -457,9 +457,18 @@ BEGIN
     TRUE
   )
   ON CONFLICT (email) DO UPDATE SET
-    supabase_auth_id = COALESCE(public.users.supabase_auth_id, EXCLUDED.supabase_auth_id),
-    full_name = COALESCE(NULLIF(public.users.full_name, ''), EXCLUDED.full_name),
-    phone = COALESCE(public.users.phone, EXCLUDED.phone),
+    supabase_auth_id = CASE
+      WHEN NEW.email_confirmed_at IS NOT NULL THEN COALESCE(public.users.supabase_auth_id, EXCLUDED.supabase_auth_id)
+      ELSE public.users.supabase_auth_id
+    END,
+    full_name = CASE
+      WHEN NEW.email_confirmed_at IS NOT NULL THEN COALESCE(NULLIF(public.users.full_name, ''), EXCLUDED.full_name)
+      ELSE public.users.full_name
+    END,
+    phone = CASE
+      WHEN NEW.email_confirmed_at IS NOT NULL THEN COALESCE(public.users.phone, EXCLUDED.phone)
+      ELSE public.users.phone
+    END,
     unique_id = COALESCE(public.users.unique_id, EXCLUDED.unique_id);
 
   RETURN NEW;
@@ -480,6 +489,18 @@ END $$;
 -- 5. Row Level Security (RLS) Helpers & Policies (Supabase Client Access)
 -- ----------------------------------------------------------------------------
 
+CREATE OR REPLACE FUNCTION public.is_jwt_email_verified()
+RETURNS BOOLEAN
+LANGUAGE sql
+STABLE
+AS $$
+  SELECT COALESCE(
+    (auth.jwt()->>'email_verified')::boolean,
+    (auth.jwt()->'user_metadata'->>'email_verified')::boolean,
+    FALSE
+  );
+$$;
+
 CREATE OR REPLACE FUNCTION public.current_public_user_id()
 RETURNS BIGINT
 LANGUAGE sql
@@ -490,7 +511,10 @@ AS $$
   SELECT id
   FROM public.users
   WHERE supabase_auth_id = auth.uid()
-     OR LOWER(email) = LOWER(COALESCE(auth.jwt()->>'email', ''))
+     OR (
+       public.is_jwt_email_verified()
+       AND LOWER(email) = LOWER(COALESCE(auth.jwt()->>'email', ''))
+     )
   LIMIT 1;
 $$;
 
@@ -507,7 +531,10 @@ AS $$
   WHERE u.active = TRUE
     AND (
       u.supabase_auth_id = auth.uid()
-      OR LOWER(u.email) = LOWER(COALESCE(auth.jwt()->>'email', ''))
+      OR (
+        public.is_jwt_email_verified()
+        AND LOWER(u.email) = LOWER(COALESCE(auth.jwt()->>'email', ''))
+      )
     )
   LIMIT 1;
 $$;
@@ -543,11 +570,16 @@ AS $$
     WHERE u.active = TRUE
       AND (
         u.supabase_auth_id = auth.uid()
-        OR LOWER(u.email) = LOWER(COALESCE(auth.jwt()->>'email', ''))
+        OR (
+          public.is_jwt_email_verified()
+          AND LOWER(u.email) = LOWER(COALESCE(auth.jwt()->>'email', ''))
+        )
       )
       AND (
         r.name = 'SUPER_ADMIN'
-        OR POSITION(p_perm IN COALESCE(u.permissions, '')) > 0
+        OR p_perm = ANY(
+          ARRAY(SELECT TRIM(x) FROM UNNEST(STRING_TO_ARRAY(COALESCE(u.permissions, ''), ',')) AS x)
+        )
       )
   );
 $$;
@@ -587,7 +619,10 @@ CREATE POLICY users_select_self_or_admin ON public.users
   FOR SELECT TO authenticated
   USING (
     supabase_auth_id = auth.uid()
-    OR LOWER(email) = LOWER(COALESCE(auth.jwt()->>'email', ''))
+    OR (
+      public.is_jwt_email_verified()
+      AND LOWER(email) = LOWER(COALESCE(auth.jwt()->>'email', ''))
+    )
     OR public.current_user_role() = 'SUPER_ADMIN'
   );
 
@@ -681,10 +716,19 @@ CREATE POLICY donations_select_own_or_staff ON public.donations
   FOR SELECT TO authenticated
   USING (
     donor_user_id = public.current_public_user_id()
-    OR LOWER(donor_email) = LOWER(COALESCE(auth.jwt()->>'email', ''))
+    OR (
+      public.is_jwt_email_verified()
+      AND LOWER(donor_email) = LOWER(COALESCE(auth.jwt()->>'email', ''))
+    )
     OR public.has_staff_permission('DONATIONS')
     OR public.current_user_role() = 'DONATION_MANAGER'
   );
+
+DROP POLICY IF EXISTS donations_staff_update ON public.donations;
+CREATE POLICY donations_staff_update ON public.donations
+  FOR UPDATE TO authenticated
+  USING (public.has_staff_permission('DONATIONS') OR public.current_user_role() = 'DONATION_MANAGER')
+  WITH CHECK (public.has_staff_permission('DONATIONS') OR public.current_user_role() = 'DONATION_MANAGER');
 
 -- Transactions: staff read only (writes go through trusted Spring Boot backend)
 DROP POLICY IF EXISTS transactions_staff_read ON public.transactions;
@@ -698,7 +742,7 @@ CREATE POLICY transactions_staff_read ON public.transactions
 -- Volunteers, Partnerships, Contact Messages, Newsletter Subscribers: public insert, staff read/manage
 DROP POLICY IF EXISTS volunteers_public_insert ON public.volunteers;
 CREATE POLICY volunteers_public_insert ON public.volunteers
-  FOR INSERT TO anon, authenticated WITH CHECK (TRUE);
+  FOR INSERT TO anon, authenticated WITH CHECK (status = 'PENDING');
 
 DROP POLICY IF EXISTS volunteers_staff_manage ON public.volunteers;
 CREATE POLICY volunteers_staff_manage ON public.volunteers
@@ -708,7 +752,7 @@ CREATE POLICY volunteers_staff_manage ON public.volunteers
 
 DROP POLICY IF EXISTS partnerships_public_insert ON public.partnerships;
 CREATE POLICY partnerships_public_insert ON public.partnerships
-  FOR INSERT TO anon, authenticated WITH CHECK (TRUE);
+  FOR INSERT TO anon, authenticated WITH CHECK (status = 'NEW');
 
 DROP POLICY IF EXISTS partnerships_staff_manage ON public.partnerships;
 CREATE POLICY partnerships_staff_manage ON public.partnerships
@@ -718,7 +762,7 @@ CREATE POLICY partnerships_staff_manage ON public.partnerships
 
 DROP POLICY IF EXISTS contact_public_insert ON public.contact_messages;
 CREATE POLICY contact_public_insert ON public.contact_messages
-  FOR INSERT TO anon, authenticated WITH CHECK (TRUE);
+  FOR INSERT TO anon, authenticated WITH CHECK (status = 'UNREAD');
 
 DROP POLICY IF EXISTS contact_staff_manage ON public.contact_messages;
 CREATE POLICY contact_staff_manage ON public.contact_messages
@@ -728,7 +772,7 @@ CREATE POLICY contact_staff_manage ON public.contact_messages
 
 DROP POLICY IF EXISTS newsletter_public_insert ON public.newsletter_subscribers;
 CREATE POLICY newsletter_public_insert ON public.newsletter_subscribers
-  FOR INSERT TO anon, authenticated WITH CHECK (TRUE);
+  FOR INSERT TO anon, authenticated WITH CHECK (active = TRUE);
 
 DROP POLICY IF EXISTS newsletter_staff_manage ON public.newsletter_subscribers;
 CREATE POLICY newsletter_staff_manage ON public.newsletter_subscribers
@@ -740,6 +784,12 @@ CREATE POLICY newsletter_staff_manage ON public.newsletter_subscribers
 DROP POLICY IF EXISTS media_public_read ON public.media_files;
 CREATE POLICY media_public_read ON public.media_files
   FOR SELECT TO anon, authenticated USING (TRUE);
+
+DROP POLICY IF EXISTS media_staff_write ON public.media_files;
+CREATE POLICY media_staff_write ON public.media_files
+  FOR ALL TO authenticated
+  USING (public.has_staff_permission('CONTENT') OR public.current_user_role() = 'CONTENT_ADMIN')
+  WITH CHECK (public.has_staff_permission('CONTENT') OR public.current_user_role() = 'CONTENT_ADMIN');
 
 DROP POLICY IF EXISTS audit_logs_super_admin_read ON public.audit_logs;
 CREATE POLICY audit_logs_super_admin_read ON public.audit_logs
@@ -785,7 +835,8 @@ CREATE POLICY assistance_staff_update ON public.assistance_requests
 -- Contributions: public insert, donor reads own, staff manages all
 DROP POLICY IF EXISTS contributions_public_insert ON public.contributions;
 CREATE POLICY contributions_public_insert ON public.contributions
-  FOR INSERT TO anon, authenticated WITH CHECK (TRUE);
+  FOR INSERT TO anon, authenticated
+  WITH CHECK (status IN ('PLEDGED', 'PENDING_VERIFICATION') AND pledged_amount >= 0);
 
 DROP POLICY IF EXISTS contributions_select_own_or_staff ON public.contributions;
 CREATE POLICY contributions_select_own_or_staff ON public.contributions

@@ -35,6 +35,7 @@ import AdminLayout from '../admin/layout/AdminLayout';
 import AdminLogin from '../admin/pages/AdminLogin';
 import Dashboard from '../admin/pages/Dashboard';
 import AdminContent from '../admin/pages/AdminContent';
+import AdminReports from '../admin/pages/AdminReports';
 import { AdminUserManagement, AdminAuditLogs } from '../admin/pages/AdminUsersAndLogs';
 import {
   AdminProgrammes,
@@ -200,7 +201,7 @@ export default function AppRoutes() {
         <Route path="subscribers" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="ENQUIRIES"><AdminSimpleSection title="Newsletter Subscribers" description="Manage active newsletter email subscribers." items={subscribers} onDelete={(id) => setSubscribers((p) => p.filter((x) => x.id !== id))} /></ProtectedRoute>} />
         <Route path="users" element={<ProtectedRoute allowedRoles={[ROLES.SUPER_ADMIN]} requiredPermission="USER_MANAGEMENT"><AdminUserManagement /></ProtectedRoute>} />
         <Route path="audit-logs" element={<ProtectedRoute allowedRoles={[ROLES.SUPER_ADMIN]} requiredPermission="AUDIT_LOGS"><AdminAuditLogs /></ProtectedRoute>} />
-        <Route path="reports" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="REPORTS"><AdminSimpleSection title="Reports & Analytics" description="Export donation, campaign, and volunteer analytics from /api/v1/admin/reports." /></ProtectedRoute>} />
+        <Route path="reports" element={<ProtectedRoute allowedRoles={[ROLES.SUPER_ADMIN]} requiredPermission="REPORTS"><AdminReports /></ProtectedRoute>} />
         <Route path="settings" element={<ProtectedRoute allowedRoles={[ROLES.SUPER_ADMIN]} requiredPermission="SETTINGS"><AdminSimpleSection title="Platform Settings" description="Configure payment gateway keys, SMTP notifications, and site metadata via backend environment variables." /></ProtectedRoute>} />
       </Route>
     </Routes>

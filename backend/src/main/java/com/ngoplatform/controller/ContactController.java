@@ -1,6 +1,7 @@
 package com.ngoplatform.controller;
 
 import com.ngoplatform.dto.ContactRequest;
+import com.ngoplatform.dto.NewsletterRequest;
 import com.ngoplatform.entity.ContactMessage;
 import com.ngoplatform.entity.NewsletterSubscriber;
 import com.ngoplatform.repository.ContactMessageRepository;
@@ -43,11 +44,8 @@ public class ContactController {
     }
 
     @PostMapping("/newsletter/subscribe")
-    public ResponseEntity<Map<String, String>> subscribe(@RequestBody Map<String, String> body) {
-        String email = body.get("email");
-        if (email == null || email.isBlank()) {
-            return ResponseEntity.badRequest().body(Map.of("message", "Email is required"));
-        }
+    public ResponseEntity<Map<String, String>> subscribe(@Valid @RequestBody NewsletterRequest request) {
+        String email = request.email().trim().toLowerCase();
         subscriberRepo.findByEmail(email).orElseGet(() -> {
             NewsletterSubscriber sub = new NewsletterSubscriber();
             sub.setEmail(email);

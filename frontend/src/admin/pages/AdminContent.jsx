@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { BANNER_POSTERS, POSTER_IMAGE_OPTIONS } from '../../data/platformData';
+import { sanitizeImageUrl, sanitizeNavigationLink } from '../../utils/security';
 
 const SECTIONS = [
   { key: 'programmes', label: 'Programme cards', imageKey: 'heroImageUrl', descriptionKey: 'shortDescription', nameKey: 'title' },
@@ -47,6 +48,11 @@ function ImageField({ label, value, onChange, onError }) {
   const handleFileUpload = (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      onError?.('Only PNG, JPEG, or WEBP images are permitted.');
+      e.target.value = '';
+      return;
+    }
     if (file.size > 2 * 1024 * 1024) {
       onError?.('Please choose an image smaller than 2 MB so it saves reliably in the browser.');
       e.target.value = '';
@@ -55,7 +61,12 @@ function ImageField({ label, value, onChange, onError }) {
     const reader = new FileReader();
     reader.onload = () => {
       if (typeof reader.result === 'string') {
-        onChange(reader.result);
+        const safe = sanitizeImageUrl(reader.result, '');
+        if (!safe) {
+          onError?.('Invalid or unsupported image encoding.');
+          return;
+        }
+        onChange(safe);
         onError?.('');
       }
     };
@@ -167,8 +178,8 @@ export default function AdminContent() {
       location: posterDraft.location?.trim() || '',
       urgentNote: posterDraft.urgentNote?.trim() || '',
       ctaText: posterDraft.ctaText?.trim() || 'Support Campaign',
-      ctaLink: posterDraft.ctaLink?.trim() || '/donate',
-      imageUrl: posterDraft.imageUrl?.trim() || '/images/thisaigal/thisaigal_community_outreach2.jpeg'
+      ctaLink: sanitizeNavigationLink(posterDraft.ctaLink, '/donate'),
+      imageUrl: sanitizeImageUrl(posterDraft.imageUrl, '/images/thisaigal/thisaigal_community_outreach2.jpeg')
     };
 
     auth.setBannerPosters((current) => {

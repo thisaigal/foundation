@@ -54,7 +54,8 @@ class SupabaseAuthTests {
                 "Supporter@Example.org",
                 "Ananya",
                 "9876543210",
-                "SUPER_ADMIN"
+                "SUPER_ADMIN",
+                true
         );
 
         assertEquals("DONOR", provisioned.getRole().getName());

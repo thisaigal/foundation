@@ -1,5 +1,6 @@
 package com.ngoplatform.controller;
 
+import com.ngoplatform.dto.PaymentCreateRequest;
 import com.ngoplatform.dto.PaymentVerifyRequest;
 import com.ngoplatform.entity.Transaction;
 import com.ngoplatform.service.PaymentService;
@@ -20,8 +21,8 @@ public class PaymentController {
     }
 
     @PostMapping("/create")
-    public ResponseEntity<Transaction> create(@RequestBody Map<String, Long> body) {
-        return ResponseEntity.ok(service.createOrder(body.get("donationId")));
+    public ResponseEntity<Transaction> create(@Valid @RequestBody PaymentCreateRequest req) {
+        return ResponseEntity.ok(service.createOrder(req.donationId()));
     }
 
     @PostMapping("/verify")

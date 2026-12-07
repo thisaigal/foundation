@@ -29,8 +29,10 @@ import java.security.spec.RSAPublicKeySpec;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.Date;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 
 /**
@@ -43,6 +45,8 @@ public class SupabaseJwtService {
 
     private static final Duration JWKS_TTL = Duration.ofMinutes(15);
     private static final Duration JWKS_MIN_REFRESH_INTERVAL = Duration.ofSeconds(15);
+    private static final Set<String> ALLOWED_HMAC_ALGS = Set.of("HS256", "HS384", "HS512");
+    private static final Set<String> ALLOWED_ASYM_ALGS = Set.of("ES256", "ES384", "ES512", "RS256", "RS384", "RS512");
 
     @Value("${app.supabase.url:}")
     private String supabaseUrl;
@@ -79,6 +83,21 @@ public class SupabaseJwtService {
                     .parseSignedClaims(token)
                     .getPayload();
 
+            Date expiration = claims.getExpiration();
+            if (expiration == null || expiration.before(new Date())) {
+                return Optional.empty();
+            }
+
+            Set<String> aud = claims.getAudience();
+            if (aud != null && !aud.isEmpty() && !aud.contains("authenticated")) {
+                return Optional.empty();
+            }
+
+            String supabaseRole = claims.get("role", String.class);
+            if (supabaseRole != null && !"authenticated".equals(supabaseRole)) {
+                return Optional.empty();
+            }
+
             if (supabaseUrl != null && !supabaseUrl.isBlank()) {
                 String expectedIssuerPrefix = normalizeBaseUrl(supabaseUrl) + "/auth/v1";
                 String issuer = claims.getIssuer();
@@ -94,13 +113,22 @@ public class SupabaseJwtService {
 
     private Key resolveKey(JwsHeader header) {
         String alg = header.getAlgorithm();
-        if (alg != null && alg.startsWith("HS")) {
+        if (alg == null) {
+            return null;
+        }
+        if (ALLOWED_HMAC_ALGS.contains(alg)) {
             if (supabaseJwtSecret == null || supabaseJwtSecret.isBlank()) {
                 return null;
             }
             byte[] keyBytes = supabaseJwtSecret.getBytes(StandardCharsets.UTF_8);
+            if (keyBytes.length < 32) {
+                return null;
+            }
             SecretKey secretKey = Keys.hmacShaKeyFor(keyBytes);
             return secretKey;
+        }
+        if (!ALLOWED_ASYM_ALGS.contains(alg)) {
+            return null;
         }
 
         String kid = header.getKeyId();

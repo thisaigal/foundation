@@ -1,7 +1,7 @@
 import React from 'react';
 import { NavLink, Link, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { ROLE_LABELS, hasPermission } from '../../utils/rbac';
+import { ROLE_LABELS, ROLES, hasPermission } from '../../utils/rbac';
 
 const ADMIN_NAV = [
   { to: '/admin', label: '1. Dashboard Overview', end: true, permission: null },
@@ -25,14 +25,17 @@ const ADMIN_NAV = [
   { to: '/admin/subscribers', label: '19. Newsletter Subscribers', permission: 'ENQUIRIES' },
   { to: '/admin/users', label: '20. User & Role Management', permission: 'USER_MANAGEMENT' },
   { to: '/admin/audit-logs', label: '21. Audit Logs', permission: 'AUDIT_LOGS' },
-  { to: '/admin/reports', label: '22. Reports & Analytics', permission: 'REPORTS' },
+  { to: '/admin/reports', label: '22. Reports & Analytics', permission: 'REPORTS', superAdminOnly: true },
   { to: '/admin/settings', label: '23. Settings', permission: 'SETTINGS' }
 ];
 
 export default function AdminLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const visibleNav = ADMIN_NAV.filter((item) => hasPermission(user, item.permission));
+  const visibleNav = ADMIN_NAV.filter((item) => (
+    (!item.superAdminOnly || user?.role === ROLES.SUPER_ADMIN)
+    && hasPermission(user, item.permission)
+  ));
 
   const handleLogout = () => {
     logout();

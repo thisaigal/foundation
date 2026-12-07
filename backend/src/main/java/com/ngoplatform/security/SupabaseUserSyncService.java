@@ -38,20 +38,34 @@ public class SupabaseUserSyncService {
                                     String fullName,
                                     String phone,
                                     String requestedRole) {
+        return syncOrProvisionUser(supabaseAuthId, email, fullName, phone, requestedRole, false);
+    }
+
+    @Transactional
+    public User syncOrProvisionUser(UUID supabaseAuthId,
+                                    String email,
+                                    String fullName,
+                                    String phone,
+                                    String requestedRole,
+                                    boolean emailVerified) {
         String cleanEmail = email == null ? "" : email.trim().toLowerCase();
 
         Optional<User> existing = supabaseAuthId != null
                 ? userRepository.findBySupabaseAuthId(supabaseAuthId)
                 : Optional.empty();
 
-        if (existing.isEmpty() && !cleanEmail.isBlank()) {
+        if (existing.isEmpty() && emailVerified && !cleanEmail.isBlank()) {
             existing = userRepository.findByEmail(cleanEmail);
         }
 
         if (existing.isPresent()) {
             User user = existing.get();
+            if (supabaseAuthId != null && user.getSupabaseAuthId() != null
+                    && !supabaseAuthId.equals(user.getSupabaseAuthId())) {
+                throw new IllegalStateException("Supabase subject mismatch for existing account.");
+            }
             boolean dirty = false;
-            if (supabaseAuthId != null && !supabaseAuthId.equals(user.getSupabaseAuthId())) {
+            if (supabaseAuthId != null && user.getSupabaseAuthId() == null) {
                 user.setSupabaseAuthId(supabaseAuthId);
                 dirty = true;
             }

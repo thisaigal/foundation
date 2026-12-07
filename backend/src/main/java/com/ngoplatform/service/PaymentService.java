@@ -46,8 +46,24 @@ public class PaymentService {
 
     @Transactional
     public Transaction createOrder(Long donationId) {
+        if (donationId == null || donationId <= 0) {
+            throw new IllegalArgumentException("Valid donationId is required");
+        }
         Donation donation = donationRepo.findById(donationId)
                 .orElseThrow(() -> new ResourceNotFoundException("Donation not found: " + donationId));
+
+        if ("SUCCESS".equals(donation.getStatus())) {
+            throw new IllegalArgumentException("Donation has already been paid and verified");
+        }
+
+        var existingTx = transactionRepo.findByDonationId(donationId);
+        if (existingTx.isPresent()) {
+            Transaction tx = existingTx.get();
+            if ("VERIFIED".equals(tx.getPaymentStatus())) {
+                throw new IllegalArgumentException("Donation order has already been verified");
+            }
+            return tx;
+        }
 
         Transaction tx = new Transaction();
         tx.setDonation(donation);
@@ -64,6 +80,10 @@ public class PaymentService {
 
         Transaction tx = transactionRepo.findByGatewayOrderId(req.gatewayOrderId())
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found: " + req.gatewayOrderId()));
+
+        if (tx.getDonation() == null || !tx.getDonation().getId().equals(req.donationId())) {
+            throw new IllegalArgumentException("Donation ID does not match payment order");
+        }
 
         if ("VERIFIED".equals(tx.getPaymentStatus()) || "SUCCESS".equals(tx.getDonation().getStatus())) {
             throw new IllegalArgumentException("Donation order has already been verified");
@@ -84,9 +104,7 @@ public class PaymentService {
         donationRepo.save(donation);
 
         if (donation.getCampaign() != null) {
-            Campaign c = donation.getCampaign();
-            c.setRaisedAmount(c.getRaisedAmount().add(donation.getAmount()));
-            campaignRepo.save(c);
+            campaignRepo.incrementRaisedAmount(donation.getCampaign().getId(), donation.getAmount());
         }
 
         adminService.logAction(

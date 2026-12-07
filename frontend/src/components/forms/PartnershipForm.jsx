@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { volunteerService } from '../../services/volunteerService';
+import { validateEmail } from '../../utils/security';
 
 export default function PartnershipForm() {
   const { setPartnerships } = useAuth();
@@ -8,22 +9,40 @@ export default function PartnershipForm() {
     organisationName: '', contactPerson: '', contactEmail: '', contactPhone: '', partnershipType: 'CSR Partnership', proposalSummary: ''
   });
   const [feedback, setFeedback] = useState('');
+  const [error, setError] = useState('');
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    setFeedback('');
+    setError('');
+    if (form.organisationName.trim().length < 2 || form.contactPerson.trim().length < 2) {
+      setError('Organisation name and contact person are required.');
+      return;
+    }
+    if (!validateEmail(form.contactEmail)) {
+      setError('Please enter a valid contact email address.');
+      return;
+    }
     try {
       const saved = await volunteerService.submitPartnership(form);
       setPartnerships((prev) => [saved, ...prev]);
-    } catch {
-      setPartnerships((prev) => [{ id: Date.now(), ...form, status: 'NEW' }, ...prev]);
+      setFeedback('CSR / Institutional partnership enquiry submitted. Our partnerships desk will reach out shortly.');
+      setForm({ organisationName: '', contactPerson: '', contactEmail: '', contactPhone: '', partnershipType: 'CSR Partnership', proposalSummary: '' });
+    } catch (err) {
+      if (!err?.response && import.meta.env.DEV && import.meta.env.VITE_ENABLE_LOCAL_DEMO === 'true') {
+        setPartnerships((prev) => [{ id: Date.now(), ...form, status: 'NEW' }, ...prev]);
+        setFeedback('CSR / Institutional partnership enquiry submitted. Our partnerships desk will reach out shortly.');
+        setForm({ organisationName: '', contactPerson: '', contactEmail: '', contactPhone: '', partnershipType: 'CSR Partnership', proposalSummary: '' });
+        return;
+      }
+      setError(err?.response?.data?.message || 'Unable to submit partnership enquiry right now. Please try again.');
     }
-    setFeedback('CSR / Institutional partnership enquiry submitted. Our partnerships desk will reach out shortly.');
-    setForm({ organisationName: '', contactPerson: '', contactEmail: '', contactPhone: '', partnershipType: 'CSR Partnership', proposalSummary: '' });
   };
 
   return (
-    <form className="card ngo-card p-4" onSubmit={handleSubmit}>
+    <form className="card ngo-card p-4" onSubmit={handleSubmit} noValidate>
       <h4 className="fw-bold text-ngo-primary mb-3">CSR &amp; Institutional Partnership Enquiry</h4>
+      {error && <div className="alert alert-danger">{error}</div>}
       {feedback && <div className="alert alert-success">{feedback}</div>}
       <div className="row g-3">
         <div className="col-md-6">

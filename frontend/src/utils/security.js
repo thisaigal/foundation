@@ -4,7 +4,12 @@ export function generateRandomHex(bytes = 16) {
     window.crypto.getRandomValues(arr);
     return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
   }
-  return `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 10)}`;
+  if (typeof globalThis !== 'undefined' && globalThis.crypto?.getRandomValues) {
+    const arr = new Uint8Array(bytes);
+    globalThis.crypto.getRandomValues(arr);
+    return Array.from(arr, (b) => b.toString(16).padStart(2, '0')).join('');
+  }
+  throw new Error('Cryptographically secure random generator is unavailable in this environment.');
 }
 
 export function constantTimeEqual(a, b) {
@@ -21,29 +26,30 @@ export function constantTimeEqual(a, b) {
 export async function hashPassword(password, salt) {
   const cleanSalt = String(salt || '');
   const cleanPassword = String(password || '');
-  if (typeof window !== 'undefined' && window.crypto?.subtle) {
-    const enc = new TextEncoder();
-    const keyMaterial = await window.crypto.subtle.importKey(
-      'raw',
-      enc.encode(cleanPassword),
-      'PBKDF2',
-      false,
-      ['deriveBits']
-    );
-    const derivedBits = await window.crypto.subtle.deriveBits(
-      {
-        name: 'PBKDF2',
-        salt: enc.encode(cleanSalt),
-        iterations: 100000,
-        hash: 'SHA-256'
-      },
-      keyMaterial,
-      256
-    );
-    const hex = Array.from(new Uint8Array(derivedBits), (b) => b.toString(16).padStart(2, '0')).join('');
-    return `pbkdf2_sha256$100000$${hex}`;
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new Error('Web Crypto API is required for password hashing.');
   }
-  return hashSecret(cleanPassword, cleanSalt);
+  const enc = new TextEncoder();
+  const keyMaterial = await subtle.importKey(
+    'raw',
+    enc.encode(cleanPassword),
+    'PBKDF2',
+    false,
+    ['deriveBits']
+  );
+  const derivedBits = await subtle.deriveBits(
+    {
+      name: 'PBKDF2',
+      salt: enc.encode(cleanSalt),
+      iterations: 100000,
+      hash: 'SHA-256'
+    },
+    keyMaterial,
+    256
+  );
+  const hex = Array.from(new Uint8Array(derivedBits), (b) => b.toString(16).padStart(2, '0')).join('');
+  return `pbkdf2_sha256$100000$${hex}`;
 }
 
 export async function verifyPassword(password, salt, storedHash) {
@@ -52,23 +58,18 @@ export async function verifyPassword(password, salt, storedHash) {
     const computed = await hashPassword(password, salt);
     return constantTimeEqual(computed, hashStr);
   }
-  const legacy = await hashSecret(password, salt);
-  return constantTimeEqual(legacy, hashStr);
+  return false;
 }
 
 export async function hashSecret(secret, salt = '') {
   const payload = `${salt}:${secret}`;
-  if (typeof window !== 'undefined' && window.crypto?.subtle) {
-    const data = new TextEncoder().encode(payload);
-    const digest = await window.crypto.subtle.digest('SHA-256', data);
-    return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+  const subtle = globalThis.crypto?.subtle;
+  if (!subtle) {
+    throw new Error('Web Crypto API is required for secret hashing.');
   }
-  let hash = 2166136261;
-  for (let i = 0; i < payload.length; i += 1) {
-    hash ^= payload.charCodeAt(i);
-    hash = Math.imul(hash, 16777619);
-  }
-  return `fb-${(hash >>> 0).toString(16)}`;
+  const data = new TextEncoder().encode(payload);
+  const digest = await subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 export async function verifySecret(secret, salt, expectedHash) {
@@ -87,7 +88,7 @@ export function validatePhone(phone) {
 
 export function validatePasswordStrength(password) {
   const value = String(password || '');
-  if (value.length < 8) return 'Password must be at least 8 characters long.';
+  if (value.length < 8 || value.length > 128) return 'Password must be between 8 and 128 characters long.';
   if (!/[A-Za-z]/.test(value) || !/\d/.test(value)) {
     return 'Password must include at least one letter and one number.';
   }
@@ -95,7 +96,40 @@ export function validatePasswordStrength(password) {
 }
 
 export function isSafeInternalRedirect(path) {
-  return typeof path === 'string' && path.startsWith('/') && !path.startsWith('//');
+  if (typeof path !== 'string') return false;
+  const trimmed = path.trim();
+  if (!trimmed.startsWith('/') || trimmed.startsWith('//')) return false;
+  if (trimmed.includes('\\') || /[\u0000-\u001f\u007f]/.test(trimmed)) return false;
+  return !/^\/[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed);
+}
+
+export function sanitizeImageUrl(url, fallback = '/images/thisaigal/thisaigal_community_outreach2.jpeg') {
+  if (typeof url !== 'string') return fallback;
+  const trimmed = url.trim();
+  if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed)) return fallback;
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//') && !trimmed.includes('\\')) {
+    return trimmed;
+  }
+  if (/^https:\/\//i.test(trimmed)) {
+    return trimmed;
+  }
+  if (import.meta.env?.DEV && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(trimmed)) {
+    return trimmed;
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/i.test(trimmed)) {
+    return trimmed;
+  }
+  return fallback;
+}
+
+export function sanitizeNavigationLink(url, fallback = '/donate') {
+  if (typeof url !== 'string') return fallback;
+  const trimmed = url.trim();
+  if (isSafeInternalRedirect(trimmed)) return trimmed;
+  if (/^https:\/\//i.test(trimmed) && !/[\u0000-\u001f\u007f]/.test(trimmed)) {
+    return trimmed;
+  }
+  return fallback;
 }
 
 export function generateReferenceNumber(prefix = 'TC-REQ') {
@@ -116,7 +150,7 @@ export function generateUniqueMemberId(role) {
 }
 
 export function generateVerificationCode() {
-  return generateRandomHex(3).toUpperCase();
+  return generateRandomHex(6).toUpperCase();
 }
 
 export function maskEmail(email) {

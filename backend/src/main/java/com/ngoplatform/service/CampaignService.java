@@ -27,6 +27,9 @@ public class CampaignService {
     }
 
     public void delete(Long id) {
+        if (!repo.existsById(id)) {
+            throw new ResourceNotFoundException("Campaign not found: " + id);
+        }
         repo.deleteById(id);
     }
 }

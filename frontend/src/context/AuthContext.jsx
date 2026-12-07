@@ -27,6 +27,7 @@ import {
 } from '../utils/security';
 
 const AuthContext = createContext(null);
+const ENABLE_LOCAL_DEMO = Boolean(import.meta.env.DEV && import.meta.env.VITE_ENABLE_LOCAL_DEMO === 'true');
 
 const persisted = (key, fallback) => {
   const [value, setValue] = useState(() => {
@@ -96,74 +97,7 @@ const SEEDED_ASSISTANCE_REQUESTS = [
   }
 ];
 
-async function buildSeedUsers() {
-  const configs = [
-    {
-      id: 'usr-super-1',
-      uniqueId: 'TC-ADM-2026-0001',
-      fullName: 'Platform Super Admin',
-      email: 'admin@ngoplatform.org',
-      phone: '9842300001',
-      role: ROLES.SUPER_ADMIN,
-      permissions: [],
-      active: true,
-      secret: 'Admin@2026'
-    },
-    {
-      id: 'usr-staff-1',
-      uniqueId: 'TC-STF-2026-0002',
-      fullName: 'Priya Sundaram (Trust Staff)',
-      email: 'staff@ngoplatform.org',
-      phone: '9842300002',
-      role: ROLES.TRUST_STAFF,
-      permissions: ['HELP_REQUESTS', 'ASSISTANCE_INTAKE', 'CONTENT', 'VOLUNTEERS'],
-      active: true,
-      secret: 'Staff@2026'
-    },
-    {
-      id: 'usr-donor-1',
-      uniqueId: 'TC-DNR-2026-1001',
-      fullName: 'Kavitha Ramanathan',
-      email: 'donor@ngoplatform.org',
-      phone: '9876501234',
-      role: ROLES.DONOR,
-      permissions: [],
-      active: true,
-      secret: 'Donor@2026'
-    },
-    {
-      id: 'usr-applicant-1',
-      uniqueId: 'TC-APP-2026-2001',
-      fullName: 'Selvamani K.',
-      email: 'applicant@ngoplatform.org',
-      phone: '9840123456',
-      role: ROLES.ASSISTANCE_APPLICANT,
-      permissions: [],
-      active: true,
-      secret: 'Applicant@2026'
-    }
-  ];
-
-  const created = [];
-  for (const cfg of configs) {
-    const salt = generateRandomHex(16);
-    const passwordHash = await hashPassword(cfg.secret, salt);
-    created.push({
-      id: cfg.id,
-      uniqueId: cfg.uniqueId,
-      fullName: cfg.fullName,
-      email: cfg.email,
-      phone: cfg.phone,
-      role: cfg.role,
-      permissions: cfg.permissions,
-      active: cfg.active,
-      passwordSalt: salt,
-      passwordHash,
-      createdAt: '2026-11-01T09:00:00Z'
-    });
-  }
-  return created;
-}
+// Seeded plaintext credentials are never embedded in client bundles.
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => authService.getCurrentUser());
@@ -210,7 +144,6 @@ export function AuthProvider({ children }) {
   const [contributions, setContributions] = persisted('contributions', []);
   const [activities, setActivities] = persisted('activities', ACTIVITIES);
 
-  const seedPromiseRef = useRef(null);
   const loginAttemptsRef = useRef(new Map());
   const trackAttemptsRef = useRef(new Map());
   const gatewayOrderSecretsRef = useRef(new Map());
@@ -241,32 +174,7 @@ export function AuthProvider({ children }) {
     mapRef.current.delete(key);
   };
 
-  const ensureSeededUsers = async () => {
-    if (users.length > 0) return users;
-    if (!seedPromiseRef.current) {
-      seedPromiseRef.current = buildSeedUsers().then((seeded) => {
-        setUsers((prev) => (prev.length > 0 ? prev : seeded));
-        return seeded;
-      });
-    }
-    return seedPromiseRef.current;
-  };
-
-  useEffect(() => {
-    ensureSeededUsers().then((directory) => {
-      if (directory.some((u) => !u.uniqueId)) {
-        const defaultIds = {
-          'admin@ngoplatform.org': 'TC-ADM-2026-0001',
-          'staff@ngoplatform.org': 'TC-STF-2026-0002',
-          'donor@ngoplatform.org': 'TC-DNR-2026-1001',
-          'applicant@ngoplatform.org': 'TC-APP-2026-2001'
-        };
-        setUsers((prev) => prev.map((u) => (
-          u.uniqueId ? u : { ...u, uniqueId: defaultIds[u.email?.toLowerCase()] || generateUniqueMemberId(u.role) }
-        )));
-      }
-    });
-  }, []);
+  const ensureSeededUsers = async () => users;
 
   // Sync Supabase Auth session & hydrate public catalogue when Supabase is configured
   useEffect(() => {
@@ -390,6 +298,10 @@ export function AuthProvider({ children }) {
       if (err?.message?.includes('restricted to Trust Staff')) {
         throw err;
       }
+      if (!ENABLE_LOCAL_DEMO) {
+        registerFailedAttempt(loginAttemptsRef, cleanIdentifier, 'login', 'Auth');
+        throw new Error('Authentication service is currently unavailable. Please try again shortly.');
+      }
 
       const directory = await ensureSeededUsers();
       const matched = directory.find((item) => (
@@ -455,6 +367,9 @@ export function AuthProvider({ children }) {
       if (err?.response?.status === 400 || err?.response?.status === 409) {
         throw new Error(err?.response?.data?.message || 'Unable to register with those details.');
       }
+      if (!ENABLE_LOCAL_DEMO) {
+        throw new Error(err?.message || 'Registration service is currently unavailable. Please try again shortly.');
+      }
       const directory = await ensureSeededUsers();
       if (directory.some((item) => item.email.toLowerCase() === cleanEmail)) {
         throw new Error('An account with this email already exists. Please sign in instead.');
@@ -512,7 +427,10 @@ export function AuthProvider({ children }) {
       const data = await authService.forgotPassword(cleanEmail);
       recordAudit('PASSWORD_RESET_REQUESTED', 'Auth', `Password reset requested for ${cleanEmail}.`, { email: cleanEmail, role: ROLES.PUBLIC_VISITOR });
       return data;
-    } catch {
+    } catch (err) {
+      if (!ENABLE_LOCAL_DEMO) {
+        throw new Error(err?.message || 'Password reset service is currently unavailable. Please try again shortly.');
+      }
       const directory = await ensureSeededUsers();
       const matched = directory.find((item) => item.email.toLowerCase() === cleanEmail);
       if (matched) {
@@ -546,6 +464,9 @@ export function AuthProvider({ children }) {
     } catch (err) {
       if (err?.response?.status === 400 || err?.response?.status === 404) {
         throw new Error(err?.response?.data?.message || 'Invalid or expired reset token.');
+      }
+      if (!ENABLE_LOCAL_DEMO) {
+        throw new Error(err?.message || 'Password reset verification failed.');
       }
       const now = Date.now();
       let matchedEntry = null;
@@ -679,7 +600,10 @@ export function AuthProvider({ children }) {
       setDonations((prev) => [record, ...prev]);
       recordAudit('DONATION_ORDER_CREATED', 'Donation', `Created order ${order.gatewayOrderId} for ₹${cleanPayload.amount}.`);
       return { record, mode: 'backend' };
-    } catch {
+    } catch (err) {
+      if (!ENABLE_LOCAL_DEMO) {
+        throw new Error(err?.response?.data?.message || 'Payment gateway order creation failed. Please try again.');
+      }
       const localId = `DON-${Date.now().toString().slice(-6)}`;
       const gatewayOrderId = `ORD-${generateRandomHex(5).toUpperCase()}`;
       const orderNonce = generateRandomHex(16);
@@ -718,6 +642,7 @@ export function AuthProvider({ children }) {
 
     try {
       const verifiedTx = await donationService.verifyPayment({
+        donationId: existing.id,
         gatewayOrderId,
         gatewayPaymentId: cleanPaymentId,
         signature
@@ -747,6 +672,9 @@ export function AuthProvider({ children }) {
     } catch (err) {
       if (err?.response?.status === 400 || err?.response?.status === 404) {
         throw new Error(err?.response?.data?.message || 'Gateway signature verification failed.');
+      }
+      if (!ENABLE_LOCAL_DEMO) {
+        throw new Error(err?.response?.data?.message || 'Payment verification service unavailable. Donation remains PENDING.');
       }
       const expectedGatewayToken = gatewayOrderSecretsRef.current.get(existing.gatewayOrderId);
       if (!expectedGatewayToken || !signature || !constantTimeEqual(signature, expectedGatewayToken)) {

@@ -57,6 +57,9 @@ public class VolunteerService {
     }
 
     public void delete(Long id) {
+        if (!repo.existsById(id)) {
+            throw new ResourceNotFoundException("Volunteer not found: " + id);
+        }
         repo.deleteById(id);
     }
 }

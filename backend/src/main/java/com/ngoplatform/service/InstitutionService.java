@@ -27,6 +27,9 @@ public class InstitutionService {
     }
 
     public void delete(Long id) {
+        if (!repo.existsById(id)) {
+            throw new ResourceNotFoundException("Institution not found: " + id);
+        }
         repo.deleteById(id);
     }
 }
