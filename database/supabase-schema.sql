@@ -700,10 +700,22 @@ CREATE POLICY stories_public_read ON public.success_stories
   FOR SELECT TO anon, authenticated
   USING (published = TRUE OR public.is_admin_console_user());
 
+DROP POLICY IF EXISTS stories_admin_write ON public.success_stories;
+CREATE POLICY stories_admin_write ON public.success_stories
+  FOR ALL TO authenticated
+  USING (public.has_staff_permission('CONTENT') OR public.current_user_role() = 'CONTENT_ADMIN')
+  WITH CHECK (public.has_staff_permission('CONTENT') OR public.current_user_role() = 'CONTENT_ADMIN');
+
 DROP POLICY IF EXISTS testimonials_public_read ON public.testimonials;
 CREATE POLICY testimonials_public_read ON public.testimonials
   FOR SELECT TO anon, authenticated
   USING (published = TRUE OR public.is_admin_console_user());
+
+DROP POLICY IF EXISTS testimonials_admin_write ON public.testimonials;
+CREATE POLICY testimonials_admin_write ON public.testimonials
+  FOR ALL TO authenticated
+  USING (public.has_staff_permission('CONTENT') OR public.current_user_role() = 'CONTENT_ADMIN')
+  WITH CHECK (public.has_staff_permission('CONTENT') OR public.current_user_role() = 'CONTENT_ADMIN');
 
 -- Donations: guests & donors can insert PENDING donations; donors read own; donation staff read/manage all
 DROP POLICY IF EXISTS donations_insert_public ON public.donations;
@@ -873,8 +885,8 @@ CREATE POLICY site_settings_public_read ON public.site_settings
 DROP POLICY IF EXISTS site_settings_staff_write ON public.site_settings;
 CREATE POLICY site_settings_staff_write ON public.site_settings
   FOR ALL TO authenticated
-  USING (public.has_staff_permission('CONTENT') OR public.current_user_role() = 'SUPER_ADMIN')
-  WITH CHECK (public.has_staff_permission('CONTENT') OR public.current_user_role() = 'SUPER_ADMIN');
+  USING (public.has_staff_permission('CONTENT') OR public.current_user_role() IN ('SUPER_ADMIN', 'CONTENT_ADMIN'))
+  WITH CHECK (public.has_staff_permission('CONTENT') OR public.current_user_role() IN ('SUPER_ADMIN', 'CONTENT_ADMIN'));
 
 -- ----------------------------------------------------------------------------
 -- 6. Privacy-Preserving RPC for Anonymous Assistance Request Tracking
@@ -952,8 +964,22 @@ GRANT EXECUTE ON FUNCTION public.lookup_assistance_request(TEXT, TEXT) TO anon, 
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'storage' AND table_name = 'buckets') THEN
-    INSERT INTO storage.buckets (id, name, public)
-    VALUES ('ngo-media', 'ngo-media', TRUE)
-    ON CONFLICT (id) DO NOTHING;
+    INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+    VALUES ('ngo-media', 'ngo-media', TRUE, 5242880, ARRAY['image/jpeg', 'image/png', 'image/webp'])
+    ON CONFLICT (id) DO UPDATE SET
+      public = TRUE,
+      file_size_limit = EXCLUDED.file_size_limit,
+      allowed_mime_types = EXCLUDED.allowed_mime_types;
+  END IF;
+
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'storage' AND table_name = 'objects') THEN
+    EXECUTE 'DROP POLICY IF EXISTS ngo_media_public_read ON storage.objects';
+    EXECUTE 'CREATE POLICY ngo_media_public_read ON storage.objects FOR SELECT TO anon, authenticated USING (bucket_id = ''ngo-media'')';
+    EXECUTE 'DROP POLICY IF EXISTS ngo_media_admin_insert ON storage.objects';
+    EXECUTE 'CREATE POLICY ngo_media_admin_insert ON storage.objects FOR INSERT TO authenticated WITH CHECK (bucket_id = ''ngo-media'' AND (public.has_staff_permission(''CONTENT'') OR public.current_user_role() = ''CONTENT_ADMIN''))';
+    EXECUTE 'DROP POLICY IF EXISTS ngo_media_admin_update ON storage.objects';
+    EXECUTE 'CREATE POLICY ngo_media_admin_update ON storage.objects FOR UPDATE TO authenticated USING (bucket_id = ''ngo-media'' AND (public.has_staff_permission(''CONTENT'') OR public.current_user_role() = ''CONTENT_ADMIN'')) WITH CHECK (bucket_id = ''ngo-media'' AND (public.has_staff_permission(''CONTENT'') OR public.current_user_role() = ''CONTENT_ADMIN''))';
+    EXECUTE 'DROP POLICY IF EXISTS ngo_media_admin_delete ON storage.objects';
+    EXECUTE 'CREATE POLICY ngo_media_admin_delete ON storage.objects FOR DELETE TO authenticated USING (bucket_id = ''ngo-media'' AND (public.has_staff_permission(''CONTENT'') OR public.current_user_role() = ''CONTENT_ADMIN''))';
   END IF;
 END $$;

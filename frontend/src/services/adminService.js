@@ -9,6 +9,30 @@ export const adminService = {
     const { data } = await api.get('/admin/reports/records');
     return data;
   },
+  async listUsers() {
+    const { data } = await api.get('/admin/users');
+    return data;
+  },
+  async inviteUser(payload) {
+    const { data } = await api.post('/admin/users/invitations', payload);
+    return data;
+  },
+  async updateUserAccess(id, payload) {
+    const { data } = await api.patch(`/admin/users/${id}/access`, payload);
+    return data;
+  },
+  async listAuditLogs() {
+    const { data } = await api.get('/admin/audit-logs');
+    return data;
+  },
+  async getInitialAdminBootstrapStatus() {
+    const { data } = await api.get('/auth/bootstrap-admin/status');
+    return data;
+  },
+  async inviteInitialAdmin(payload) {
+    const { data } = await api.post('/auth/bootstrap-admin', payload);
+    return data;
+  },
   async listDonations() {
     const { data } = await api.get('/admin/donations');
     return data;

@@ -74,6 +74,9 @@ export default function AdminLogin() {
         <div className="small text-muted text-center mt-3">
           Donor or Applicant? <Link to="/login" className="fw-semibold">Go to Public Sign In</Link>
         </div>
+        <div className="small text-center mt-2">
+          <Link to="/admin/initial-setup">First-time administrator setup</Link>
+        </div>
       </form>
     </div>
   );

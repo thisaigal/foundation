@@ -44,6 +44,7 @@ export function mapCampaignRow(row) {
   return {
     id: row.id,
     programmeId: row.programme_id,
+    programme: row.programme?.title || '',
     slug: row.slug,
     title: row.title,
     summary: row.summary,
@@ -86,7 +87,8 @@ export function mapNewsRow(row) {
     content: row.content,
     imageUrl: row.image_url,
     published: row.published,
-    publishedAt: row.published_at
+    publishedAt: row.published_at,
+    date: row.published_at ? String(row.published_at).slice(0, 10) : ''
   };
 }
 
@@ -98,6 +100,125 @@ export function mapImpactRow(row) {
     metricValue: Number(row.metric_value || 0),
     displaySuffix: row.display_suffix || ''
   };
+}
+
+export function mapGalleryRow(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    category: row.category || '',
+    src: row.file_url,
+    mediaType: row.media_type || 'IMAGE',
+    createdAt: row.created_at || null
+  };
+}
+
+export function mapSuccessStoryRow(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    summary: row.summary,
+    location: row.location || '',
+    imageUrl: row.image_url || '',
+    published: row.published !== false,
+    beneficiaryLabel: row.beneficiary_label || ''
+  };
+}
+
+export function mapTestimonialRow(row) {
+  return {
+    id: row.id,
+    authorName: row.author_name,
+    roleLabel: row.role_label || '',
+    quote: row.quote,
+    published: row.published !== false
+  };
+}
+
+export function mapVolunteerRow(row) {
+  return {
+    id: row.id,
+    fullName: row.full_name,
+    email: row.email,
+    phone: row.phone || '',
+    city: row.city || '',
+    areaOfInterest: row.area_of_interest || '',
+    availability: row.availability || '',
+    motivation: row.motivation || '',
+    status: row.status,
+    appliedAt: row.applied_at || null
+  };
+}
+
+export function mapPartnershipRow(row) {
+  return {
+    id: row.id,
+    organisationName: row.organisation_name,
+    contactPerson: row.contact_person,
+    contactEmail: row.contact_email,
+    contactPhone: row.contact_phone || '',
+    partnershipType: row.partnership_type,
+    proposalSummary: row.proposal_summary || '',
+    status: row.status,
+    createdAt: row.created_at || null
+  };
+}
+
+export function mapContactMessageRow(row) {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    phone: row.phone || '',
+    subject: row.subject || '',
+    message: row.message,
+    status: row.status,
+    createdAt: row.created_at || null
+  };
+}
+
+export function mapSubscriberRow(row) {
+  return {
+    id: row.id,
+    email: row.email,
+    active: row.active,
+    subscribedAt: row.subscribed_at || null
+  };
+}
+
+export function mapAssistanceRequestRow(row) {
+  return {
+    id: row.id,
+    referenceNumber: row.reference_number,
+    fullName: row.full_name,
+    age: row.age || '',
+    phone: row.phone || '',
+    email: row.email || '',
+    address: row.address || '',
+    district: row.district || '',
+    category: row.category,
+    situation: row.situation,
+    whyHelp: row.why_help || '',
+    helpType: row.help_type || '',
+    amount: Number(row.amount || 0),
+    familyMembers: row.family_members || '',
+    status: row.status,
+    submittedAt: row.submitted_at || null,
+    updates: Array.isArray(row.updates) ? row.updates : []
+  };
+}
+
+async function findProgrammeId(item) {
+  if (item.programmeId) return item.programmeId;
+  const programmeName = item.programme?.trim();
+  if (!programmeName) return null;
+  const { data, error } = await supabase
+    .from('programmes')
+    .select('id')
+    .eq('title', programmeName)
+    .maybeSingle();
+  if (error) throw error;
+  return data?.id || null;
 }
 
 export function mapDonationRow(row) {
@@ -146,20 +267,19 @@ export const supabaseDataService = {
     const { data, error } = await supabase
       .from('programmes')
       .select('*')
-      .eq('published', true)
       .order('id', { ascending: true });
-    if (error || !data?.length) return null;
-    return data.map(mapProgrammeRow);
+    if (error) throw error;
+    return (data || []).map(mapProgrammeRow);
   },
 
   async fetchCampaigns() {
     if (!this.isEnabled()) return null;
     const { data, error } = await supabase
       .from('campaigns')
-      .select('*')
+      .select('*, programme:programmes(title)')
       .order('id', { ascending: true });
-    if (error || !data?.length) return null;
-    return data.map(mapCampaignRow);
+    if (error) throw error;
+    return (data || []).map(mapCampaignRow);
   },
 
   async fetchInstitutions() {
@@ -168,8 +288,8 @@ export const supabaseDataService = {
       .from('institutions')
       .select('*')
       .order('id', { ascending: true });
-    if (error || !data?.length) return null;
-    return data.map(mapInstitutionRow);
+    if (error) throw error;
+    return (data || []).map(mapInstitutionRow);
   },
 
   async fetchNews() {
@@ -177,10 +297,9 @@ export const supabaseDataService = {
     const { data, error } = await supabase
       .from('news')
       .select('*')
-      .eq('published', true)
       .order('published_at', { ascending: false });
-    if (error || !data?.length) return null;
-    return data.map(mapNewsRow);
+    if (error) throw error;
+    return (data || []).map(mapNewsRow);
   },
 
   async fetchImpactStats() {
@@ -189,8 +308,498 @@ export const supabaseDataService = {
       .from('impact_statistics')
       .select('*')
       .order('id', { ascending: true });
-    if (error || !data?.length) return null;
-    return data.map(mapImpactRow);
+    if (error) throw error;
+    return (data || []).map(mapImpactRow);
+  },
+
+  async fetchGallery() {
+    if (!this.isEnabled()) return null;
+    const { data, error } = await supabase
+      .from('gallery')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data || []).map(mapGalleryRow);
+  },
+
+  async fetchSuccessStories() {
+    if (!this.isEnabled()) return null;
+    const { data, error } = await supabase
+      .from('success_stories')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data || []).map(mapSuccessStoryRow);
+  },
+
+  async fetchTestimonials() {
+    if (!this.isEnabled()) return null;
+    const { data, error } = await supabase
+      .from('testimonials')
+      .select('*')
+      .order('id', { ascending: false });
+    if (error) throw error;
+    return (data || []).map(mapTestimonialRow);
+  },
+
+  async fetchVolunteers() {
+    if (!this.isEnabled()) return null;
+    const { data, error } = await supabase.from('volunteers').select('*').order('applied_at', { ascending: false });
+    if (error) throw error;
+    return (data || []).map(mapVolunteerRow);
+  },
+
+  async fetchPartnerships() {
+    if (!this.isEnabled()) return null;
+    const { data, error } = await supabase.from('partnerships').select('*').order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data || []).map(mapPartnershipRow);
+  },
+
+  async fetchContactMessages() {
+    if (!this.isEnabled()) return null;
+    const { data, error } = await supabase.from('contact_messages').select('*').order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data || []).map(mapContactMessageRow);
+  },
+
+  async fetchSubscribers() {
+    if (!this.isEnabled()) return null;
+    const { data, error } = await supabase.from('newsletter_subscribers').select('*').order('subscribed_at', { ascending: false });
+    if (error) throw error;
+    return (data || []).map(mapSubscriberRow);
+  },
+
+  async fetchAssistanceRequests() {
+    if (!this.isEnabled()) return null;
+    const { data, error } = await supabase
+      .from('assistance_requests')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data || []).map(mapAssistanceRequestRow);
+  },
+
+  async fetchSiteSetting(key) {
+    if (!this.isEnabled()) return null;
+    const { data, error } = await supabase
+      .from('site_settings')
+      .select('setting_value')
+      .eq('setting_key', key)
+      .maybeSingle();
+    if (error) throw error;
+    return data?.setting_value ?? null;
+  },
+
+  async saveSiteSetting(key, value) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const { data, error } = await supabase
+      .from('site_settings')
+      .upsert({ setting_key: key, setting_value: value }, { onConflict: 'setting_key' })
+      .select('setting_key, setting_value')
+      .single();
+    if (error) throw error;
+    return data.setting_value;
+  },
+
+  async uploadAdminImage(file) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for image uploads.');
+    const allowedTypes = new Set(['image/jpeg', 'image/png', 'image/webp']);
+    const extensionByType = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+    if (!file || !allowedTypes.has(file.type)) {
+      throw new Error('Choose a JPEG, PNG, or WEBP image.');
+    }
+    if (file.size < 1 || file.size > 5 * 1024 * 1024) {
+      throw new Error('Image files must be between 1 byte and 5 MB.');
+    }
+
+    const objectId = globalThis.crypto?.randomUUID?.()
+      || `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+    const path = `admin/${new Date().toISOString().slice(0, 10)}/${objectId}.${extensionByType[file.type]}`;
+    const { error } = await supabase.storage
+      .from('ngo-media')
+      .upload(path, file, {
+        cacheControl: '3600',
+        contentType: file.type,
+        upsert: false
+      });
+    if (error) throw error;
+
+    const { data } = supabase.storage.from('ngo-media').getPublicUrl(path);
+    if (!data?.publicUrl) throw new Error('Supabase did not return a public image URL.');
+    return { publicUrl: data.publicUrl, path };
+  },
+
+  async updateContentCard(section, item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const tableBySection = {
+      programmes: { table: 'programmes', fields: { title: 'title', heroImageUrl: 'hero_image_url', shortDescription: 'short_description' }, map: mapProgrammeRow },
+      institutions: { table: 'institutions', fields: { name: 'name', heroImageUrl: 'hero_image_url', tagline: 'tagline' }, map: mapInstitutionRow },
+      campaigns: { table: 'campaigns', fields: { title: 'title', imageUrl: 'image_url', summary: 'summary' }, select: '*, programme:programmes(title)', map: mapCampaignRow },
+      news: { table: 'news', fields: { title: 'title', imageUrl: 'image_url', summary: 'summary' }, map: mapNewsRow }
+    };
+    const config = tableBySection[section];
+    if (!config || !item?.id) throw new Error('Unsupported content section or missing record ID.');
+    const payload = Object.fromEntries(
+      Object.entries(config.fields)
+        .filter(([key]) => Object.prototype.hasOwnProperty.call(item, key))
+        .map(([key, column]) => [column, item[key]])
+    );
+    const { data, error } = await supabase
+      .from(config.table)
+      .update(payload)
+      .eq('id', item.id)
+      .select(config.select || '*')
+      .single();
+    if (error) throw error;
+    return config.map(data);
+  },
+
+  async createProgramme(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const { data, error } = await supabase
+      .from('programmes')
+      .insert({
+        slug: item.slug,
+        title: item.title,
+        short_description: item.shortDescription,
+        overview: item.overview || null,
+        hero_image_url: item.heroImageUrl || null,
+        published: item.published !== false
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapProgrammeRow(data);
+  },
+
+  async updateProgramme(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const { data, error } = await supabase
+      .from('programmes')
+      .update({
+        slug: item.slug,
+        title: item.title,
+        short_description: item.shortDescription,
+        overview: item.overview || null,
+        hero_image_url: item.heroImageUrl || null,
+        published: item.published !== false
+      })
+      .eq('id', item.id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapProgrammeRow(data);
+  },
+
+  async deleteProgramme(id) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const { error } = await supabase.from('programmes').delete().eq('id', id);
+    if (error) throw error;
+  },
+
+  async createInstitution(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const { data, error } = await supabase
+      .from('institutions')
+      .insert({
+        code: item.code,
+        slug: item.slug,
+        name: item.name,
+        tagline: item.tagline || null,
+        location: item.location || null,
+        hero_image_url: item.heroImageUrl || null
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapInstitutionRow(data);
+  },
+
+  async updateInstitution(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const { data, error } = await supabase
+      .from('institutions')
+      .update({
+        code: item.code,
+        slug: item.slug,
+        name: item.name,
+        tagline: item.tagline || null,
+        location: item.location || null,
+        hero_image_url: item.heroImageUrl || null
+      })
+      .eq('id', item.id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapInstitutionRow(data);
+  },
+
+  async deleteInstitution(id) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const { error } = await supabase.from('institutions').delete().eq('id', id);
+    if (error) throw error;
+  },
+
+  async createCampaign(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const programmeId = await findProgrammeId(item);
+    const { data, error } = await supabase
+      .from('campaigns')
+      .insert({
+        programme_id: programmeId,
+        slug: item.slug,
+        title: item.title,
+        summary: item.summary || null,
+        description: item.description || null,
+        goal_amount: Number(item.goalAmount || 0),
+        status: item.status || 'ACTIVE',
+        featured: Boolean(item.featured),
+        image_url: item.imageUrl || null
+      })
+      .select('*, programme:programmes(title)')
+      .single();
+    if (error) throw error;
+    return mapCampaignRow(data);
+  },
+
+  async updateCampaign(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const programmeId = await findProgrammeId(item);
+    const { data, error } = await supabase
+      .from('campaigns')
+      .update({
+        programme_id: programmeId,
+        title: item.title,
+        summary: item.summary || null,
+        description: item.description || null,
+        goal_amount: Number(item.goalAmount || 0),
+        status: item.status || 'ACTIVE',
+        featured: Boolean(item.featured),
+        image_url: item.imageUrl || null
+      })
+      .eq('id', item.id)
+      .select('*, programme:programmes(title)')
+      .single();
+    if (error) throw error;
+    return mapCampaignRow(data);
+  },
+
+  async deleteCampaign(id) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const { error } = await supabase.from('campaigns').delete().eq('id', id);
+    if (error) throw error;
+  },
+
+  async createNews(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const { data, error } = await supabase
+      .from('news')
+      .insert({
+        slug: item.slug,
+        title: item.title,
+        category: item.category,
+        summary: item.summary || null,
+        content: item.content,
+        image_url: item.imageUrl || null,
+        published: item.published !== false
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapNewsRow(data);
+  },
+
+  async updateNews(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const { data, error } = await supabase
+      .from('news')
+      .update({
+        slug: item.slug,
+        title: item.title,
+        category: item.category,
+        summary: item.summary || null,
+        content: item.content,
+        image_url: item.imageUrl || null,
+        published: item.published !== false
+      })
+      .eq('id', item.id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapNewsRow(data);
+  },
+
+  async deleteNews(id) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const { error } = await supabase.from('news').delete().eq('id', id);
+    if (error) throw error;
+  },
+
+  async saveGalleryItem(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for gallery management.');
+    const record = {
+      title: item.title,
+      category: item.category || 'General',
+      file_url: item.src,
+      media_type: 'IMAGE'
+    };
+    const query = item.id
+      ? supabase.from('gallery').update(record).eq('id', item.id)
+      : supabase.from('gallery').insert(record);
+    const { data, error } = await query.select('*').single();
+    if (error) throw error;
+    return mapGalleryRow(data);
+  },
+
+  async deleteGalleryItem(id) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for gallery management.');
+    const { error } = await supabase.from('gallery').delete().eq('id', id);
+    if (error) throw error;
+  },
+
+  async createImpactStatistic(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for impact content updates.');
+    const { data, error } = await supabase
+      .from('impact_statistics')
+      .insert({
+        metric_key: item.metricKey,
+        label: item.label,
+        metric_value: Number(item.metricValue || 0),
+        display_suffix: item.displaySuffix || ''
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapImpactRow(data);
+  },
+
+  async updateImpactStatistic(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for impact content updates.');
+    const { data, error } = await supabase
+      .from('impact_statistics')
+      .update({
+        label: item.label,
+        metric_value: Number(item.metricValue || 0),
+        display_suffix: item.displaySuffix || ''
+      })
+      .eq('id', item.id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapImpactRow(data);
+  },
+
+  async deleteImpactStatistic(id) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for impact content updates.');
+    const { error } = await supabase.from('impact_statistics').delete().eq('id', id);
+    if (error) throw error;
+  },
+
+  async saveSuccessStory(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for impact content updates.');
+    const record = {
+      title: item.title,
+      summary: item.summary,
+      location: item.location || null,
+      image_url: item.imageUrl || null,
+      published: item.published !== false
+    };
+    const query = item.id
+      ? supabase.from('success_stories').update(record).eq('id', item.id)
+      : supabase.from('success_stories').insert(record);
+    const { data, error } = await query.select('*').single();
+    if (error) throw error;
+    return mapSuccessStoryRow(data);
+  },
+
+  async deleteSuccessStory(id) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for impact content updates.');
+    const { error } = await supabase.from('success_stories').delete().eq('id', id);
+    if (error) throw error;
+  },
+
+  async updateVolunteerStatus(id, status) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for volunteer management.');
+    const { data, error } = await supabase
+      .from('volunteers')
+      .update({ status })
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapVolunteerRow(data);
+  },
+
+  async deleteVolunteer(id) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for volunteer management.');
+    const { error } = await supabase.from('volunteers').delete().eq('id', id);
+    if (error) throw error;
+  },
+
+  async deletePartnership(id) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for partnership management.');
+    const { error } = await supabase.from('partnerships').delete().eq('id', id);
+    if (error) throw error;
+  },
+
+  async deleteContactMessage(id) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for enquiry management.');
+    const { error } = await supabase.from('contact_messages').delete().eq('id', id);
+    if (error) throw error;
+  },
+
+  async deleteSubscriber(id) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for subscriber management.');
+    const { error } = await supabase.from('newsletter_subscribers').delete().eq('id', id);
+    if (error) throw error;
+  },
+
+  async updateHelpRequestStatus(id, status) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for help request management.');
+    const { data, error } = await supabase
+      .from('help_requests')
+      .update({ status, verified: ['VERIFIED', 'PUBLISHED', 'ASSISTANCE_IN_PROGRESS', 'PARTIALLY_FULFILLED', 'COMPLETED'].includes(status) })
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return {
+      id: data.id,
+      displayName: data.display_name,
+      category: data.category,
+      categoryKey: data.category_key,
+      location: data.location,
+      urgency: data.urgency,
+      status: data.status,
+      verified: Boolean(data.verified),
+      title: data.title,
+      summary: data.summary,
+      story: data.story,
+      whyHelp: data.why_help,
+      supportType: data.support_type,
+      requiredAmount: Number(data.required_amount || 0),
+      receivedAmount: Number(data.received_amount || 0),
+      contributors: Number(data.contributors || 0),
+      image: data.image_url,
+      consent: Boolean(data.consent),
+      appreciation: data.appreciation || '',
+      completedAt: data.completed_at || null,
+      updatedAt: data.updated_at ? String(data.updated_at).slice(0, 10) : '',
+      updates: Array.isArray(data.updates) ? data.updates : []
+    };
+  },
+
+  async updateAssistanceRequestStatus(id, status, note, currentUpdates = []) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for assistance request management.');
+    const { data, error } = await supabase
+      .from('assistance_requests')
+      .update({ status, updates: [...currentUpdates, note] })
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapAssistanceRequestRow(data);
   },
 
   async createDonation(payload) {
@@ -302,8 +911,8 @@ export const supabaseDataService = {
       .from('help_requests')
       .select('*')
       .order('updated_at', { ascending: false });
-    if (error || !data?.length) return null;
-    return data.map((row) => ({
+    if (error) throw error;
+    return (data || []).map((row) => ({
       id: row.id,
       displayName: row.display_name,
       category: row.category,
@@ -334,17 +943,17 @@ export const supabaseDataService = {
     const { data, error } = await supabase
       .from('activities')
       .select('*')
-      .eq('published', true)
       .order('activity_date', { ascending: false });
-    if (error || !data?.length) return null;
-    return data.map((row) => ({
+    if (error) throw error;
+    return (data || []).map((row) => ({
       id: row.id,
       title: row.title,
       category: row.category,
       date: row.activity_date,
       location: row.location,
       description: row.description,
-      image: row.image_url
+      image: row.image_url,
+      published: row.published
     }));
   },
 

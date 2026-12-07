@@ -1,11 +1,12 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { BANNER_POSTERS, POSTER_IMAGE_OPTIONS } from '../../data/platformData';
 import { sanitizeImageUrl, sanitizeNavigationLink } from '../../utils/security';
+import { supabaseDataService } from '../../services/supabaseDataService';
 
 const SECTIONS = [
   { key: 'programmes', label: 'Programme cards', imageKey: 'heroImageUrl', descriptionKey: 'shortDescription', nameKey: 'title' },
-  { key: 'institutions', label: 'Institution cards', imageKey: 'image', descriptionKey: 'tagline', nameKey: 'name' },
+  { key: 'institutions', label: 'Institution cards', imageKey: 'heroImageUrl', descriptionKey: 'tagline', nameKey: 'name' },
   { key: 'campaigns', label: 'Campaign cards', imageKey: 'imageUrl', descriptionKey: 'summary', nameKey: 'title' },
   { key: 'news', label: 'News cards', imageKey: 'imageUrl', descriptionKey: 'summary', nameKey: 'title' }
 ];
@@ -45,33 +46,22 @@ function Field({ label, ...props }) {
 }
 
 function ImageField({ label, value, onChange, onError }) {
-  const handleFileUpload = (e) => {
+  const [uploading, setUploading] = useState(false);
+
+  const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
-      onError?.('Only PNG, JPEG, or WEBP images are permitted.');
+    setUploading(true);
+    try {
+      const { publicUrl } = await supabaseDataService.uploadAdminImage(file);
+      onChange(publicUrl);
+      onError?.('');
+    } catch (uploadError) {
+      onError?.(uploadError.message || 'Image upload failed.');
+    } finally {
+      setUploading(false);
       e.target.value = '';
-      return;
     }
-    if (file.size > 2 * 1024 * 1024) {
-      onError?.('Please choose an image smaller than 2 MB so it saves reliably in the browser.');
-      e.target.value = '';
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        const safe = sanitizeImageUrl(reader.result, '');
-        if (!safe) {
-          onError?.('Invalid or unsupported image encoding.');
-          return;
-        }
-        onChange(safe);
-        onError?.('');
-      }
-    };
-    reader.readAsDataURL(file);
-    e.target.value = '';
   };
 
   return (
@@ -99,11 +89,12 @@ function ImageField({ label, value, onChange, onError }) {
         </div>
         <div className="col-sm-5">
           <label className="btn btn-outline-primary btn-sm w-100 mb-0">
-            Upload image
-            <input type="file" accept="image/png,image/jpeg,image/webp" hidden onChange={handleFileUpload} />
+            {uploading ? 'Uploading…' : 'Upload image'}
+            <input type="file" accept="image/png,image/jpeg,image/webp" hidden disabled={uploading} onChange={handleFileUpload} />
           </label>
         </div>
       </div>
+      <small className="text-muted">JPEG, PNG, or WEBP; up to 5 MB. Uploaded images are stored in Supabase.</small>
     </div>
   );
 }
@@ -117,11 +108,16 @@ export default function AdminContent() {
   const items = section ? auth[section.key] : [];
   const [draft, setDraft] = useState(null);
   const [posterDraft, setPosterDraft] = useState(null);
+  const [saving, setSaving] = useState(false);
   const [rotationSeconds, setRotationSeconds] = useState(auth.homeBanner?.rotationSeconds || 3);
   const [autoRotate, setAutoRotate] = useState(auth.homeBanner?.autoRotate !== false);
 
-  const setterName = section ? `set${active[0].toUpperCase()}${active.slice(1)}` : '';
   const orderedPosters = [...(auth.bannerPosters || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+
+  useEffect(() => {
+    setRotationSeconds(auth.homeBanner?.rotationSeconds || 3);
+    setAutoRotate(auth.homeBanner?.autoRotate !== false);
+  }, [auth.homeBanner]);
 
   const notify = (text) => {
     setError('');
@@ -135,33 +131,71 @@ export default function AdminContent() {
     setError('');
   };
 
-  const saveItem = (e) => {
+  const saveItem = async (e) => {
     e.preventDefault();
-    auth[setterName]((current) => current.map((item) => (item.id === draft.id ? { ...item, ...draft } : item)));
-    setDraft(null);
-    notify('Content saved. The public website now uses the updated card.');
+    setSaving(true);
+    try {
+      const updated = await supabaseDataService.updateContentCard(active, draft);
+      auth[`set${active[0].toUpperCase()}${active.slice(1)}`]((current) => current.map((item) => (
+        String(item.id) === String(updated.id) ? { ...item, ...updated } : item
+      )));
+      setDraft(null);
+      notify('Content saved to Supabase and published on the website.');
+    } catch (saveError) {
+      setError(saveError.message || 'Could not save this content.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const saveBanner = (e) => {
+  const saveBanner = async (e) => {
     e.preventDefault();
-    auth.setHomeBanner({ ...(draft || auth.homeBanner) });
-    setDraft(null);
-    notify('Homepage hero banner saved.');
+    setSaving(true);
+    try {
+      const saved = await supabaseDataService.saveSiteSetting('home_banner', draft || auth.homeBanner);
+      auth.setHomeBanner(saved);
+      setDraft(null);
+      notify('Homepage hero banner saved to Supabase.');
+    } catch (saveError) {
+      setError(saveError.message || 'Could not save the homepage banner.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const saveRotationSettings = (e) => {
+  const saveRotationSettings = async (e) => {
     e.preventDefault();
     const safeSeconds = Math.max(1, Math.min(30, Number(rotationSeconds) || 3));
-    setRotationSeconds(safeSeconds);
-    auth.setHomeBanner((current) => ({
-      ...current,
-      rotationSeconds: safeSeconds,
-      autoRotate
-    }));
-    notify(`Poster rotation updated: ${autoRotate ? `changes every ${safeSeconds}s` : 'auto-rotation paused'}.`);
+    const updated = { ...auth.homeBanner, rotationSeconds: safeSeconds, autoRotate };
+    setSaving(true);
+    try {
+      const saved = await supabaseDataService.saveSiteSetting('home_banner', updated);
+      auth.setHomeBanner(saved);
+      setRotationSeconds(safeSeconds);
+      notify(`Poster rotation saved: ${autoRotate ? `changes every ${safeSeconds}s` : 'auto-rotation paused'}.`);
+    } catch (saveError) {
+      setError(saveError.message || 'Could not save poster rotation settings.');
+    } finally {
+      setSaving(false);
+    }
   };
 
-  const savePoster = (e) => {
+  const savePosters = async (nextPosters, successMessage) => {
+    setSaving(true);
+    try {
+      const saved = await supabaseDataService.saveSiteSetting('banner_posters', nextPosters);
+      auth.setBannerPosters(Array.isArray(saved) ? saved : nextPosters);
+      notify(successMessage);
+      return true;
+    } catch (saveError) {
+      setError(saveError.message || 'Could not save homepage posters.');
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const savePoster = async (e) => {
     e.preventDefault();
     if (!posterDraft?.title?.trim() || !posterDraft?.description?.trim()) {
       setError('Please enter both a poster title and description.');
@@ -182,58 +216,55 @@ export default function AdminContent() {
       imageUrl: sanitizeImageUrl(posterDraft.imageUrl, '/images/thisaigal/thisaigal_community_outreach2.jpeg')
     };
 
-    auth.setBannerPosters((current) => {
-      const sorted = [...current].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-      if (isNew) {
-        return [...sorted, { ...normalized, order: sorted.length + 1 }];
-      }
-      return sorted.map((item) => (item.id === normalized.id ? { ...item, ...normalized } : item));
-    });
-    setPosterDraft(null);
-    notify(isNew ? 'New banner poster added to the homepage carousel.' : 'Banner poster updated.');
+    const next = isNew
+      ? [...orderedPosters, { ...normalized, order: orderedPosters.length + 1 }]
+      : orderedPosters.map((item) => (item.id === normalized.id ? { ...item, ...normalized } : item));
+    if (await savePosters(next, isNew ? 'New banner poster saved to the homepage carousel.' : 'Banner poster updated.')) {
+      setPosterDraft(null);
+    }
   };
 
-  const togglePosterActive = (id) => {
-    auth.setBannerPosters((current) => current.map((item) => (
+  const togglePosterActive = async (id) => {
+    const next = orderedPosters.map((item) => (
       item.id === id ? { ...item, active: item.active === false } : item
-    )));
-    notify('Poster visibility updated.');
+    ));
+    await savePosters(next, 'Poster visibility saved.');
   };
 
-  const movePoster = (index, direction) => {
+  const movePoster = async (index, direction) => {
     const targetIndex = index + direction;
     if (targetIndex < 0 || targetIndex >= orderedPosters.length) return;
     const reordered = [...orderedPosters];
     const [moved] = reordered.splice(index, 1);
     reordered.splice(targetIndex, 0, moved);
-    auth.setBannerPosters(reordered.map((item, idx) => ({ ...item, order: idx + 1 })));
-    notify('Poster display order updated.');
+    await savePosters(reordered.map((item, idx) => ({ ...item, order: idx + 1 })), 'Poster display order saved.');
   };
 
-  const duplicatePoster = (poster) => {
+  const duplicatePoster = async (poster) => {
     const copy = {
       ...poster,
       id: `poster-${Date.now()}`,
       title: `${poster.title} (Copy)`,
       order: orderedPosters.length + 1
     };
-    auth.setBannerPosters((current) => [...current, copy]);
-    setPosterDraft(copy);
-    notify('Poster duplicated. Update its title, description, or image and save.');
+    if (await savePosters([...orderedPosters, copy], 'Poster duplicated. Update its title, description, or image and save.')) {
+      setPosterDraft(copy);
+    }
   };
 
-  const deletePoster = (id) => {
-    auth.setBannerPosters((current) => (
-      current.filter((item) => item.id !== id).map((item, idx) => ({ ...item, order: idx + 1 }))
-    ));
-    if (posterDraft?.id === id) setPosterDraft(null);
-    notify('Poster removed.');
+  const deletePoster = async (id) => {
+    const next = orderedPosters
+      .filter((item) => item.id !== id)
+      .map((item, idx) => ({ ...item, order: idx + 1 }));
+    if (await savePosters(next, 'Poster removed from the homepage.')) {
+      if (posterDraft?.id === id) setPosterDraft(null);
+    }
   };
 
-  const resetDefaultPosters = () => {
-    auth.setBannerPosters(BANNER_POSTERS);
-    setPosterDraft(null);
-    notify('Restored default homepage posters.');
+  const resetDefaultPosters = async () => {
+    if (await savePosters(BANNER_POSTERS, 'Default homepage posters saved.')) {
+      setPosterDraft(null);
+    }
   };
 
   const banner = draft || auth.homeBanner;
@@ -245,7 +276,7 @@ export default function AdminContent() {
         <span className="admin-eyebrow">Website content studio</span>
         <h2 className="fw-bold text-ngo-primary mb-1">Banner Posters, Hero &amp; Cards Management</h2>
         <p className="text-muted mb-0">
-          Add or modify rotating homepage posters, edit descriptions and actions, and update website cards. Changes are saved in this browser.
+          Add or modify rotating homepage posters, edit descriptions and actions, and update website cards. Changes are stored in Supabase and shared across devices.
         </p>
       </div>
 
@@ -311,7 +342,7 @@ export default function AdminContent() {
                     </div>
                   </div>
                   <div className="col-sm-4">
-                    <button type="submit" className="btn btn-ngo-teal w-100">Apply timing</button>
+                    <button type="submit" className="btn btn-ngo-teal w-100" disabled={saving}>Apply timing</button>
                   </div>
                 </form>
               </div>
@@ -546,7 +577,7 @@ export default function AdminContent() {
                   </div>
 
                   <div className="d-flex gap-2">
-                    <button type="submit" className="btn btn-ngo-primary flex-grow-1">
+                    <button type="submit" className="btn btn-ngo-primary flex-grow-1" disabled={saving}>
                       {posterDraft.id ? 'Save poster changes' : 'Publish poster'}
                     </button>
                     <button type="button" className="btn btn-outline-secondary" onClick={() => setPosterDraft(null)}>
@@ -610,7 +641,7 @@ export default function AdminContent() {
               className="img-fluid rounded mt-2 mb-3"
               style={{ maxHeight: 180, width: '100%', objectFit: 'cover' }}
             />
-            <button type="submit" className="btn btn-ngo-primary">Save banner</button>
+            <button type="submit" className="btn btn-ngo-primary" disabled={saving}>Save banner</button>
           </form>
         </div>
       )}
@@ -660,7 +691,7 @@ export default function AdminContent() {
                   />
                 </label>
                 <div className="d-flex gap-2 mt-2">
-                  <button type="submit" className="btn btn-ngo-primary">Save changes</button>
+                  <button type="submit" className="btn btn-ngo-primary" disabled={saving}>Save changes</button>
                   <button type="button" className="btn btn-outline-secondary" onClick={() => setDraft(null)}>Cancel</button>
                 </div>
               </form>

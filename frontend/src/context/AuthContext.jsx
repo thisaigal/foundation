@@ -70,33 +70,6 @@ const SEEDED_DONATIONS = [
   }
 ];
 
-const SEEDED_ASSISTANCE_REQUESTS = [
-  {
-    id: 'direct-1001',
-    referenceNumber: 'TC-REQ-2026-A104',
-    verificationCode: '492817',
-    applicantUserId: 'usr-applicant-1',
-    fullName: 'Selvamani K.',
-    age: '44',
-    phone: '9840123456',
-    email: 'applicant@ngoplatform.org',
-    address: 'Ward 4, Vazhudareddy, Villuppuram',
-    district: 'Villuppuram',
-    category: 'Medical Assistance',
-    situation: 'Post-surgery follow-up medicines and diagnostic tests needed for recovery.',
-    whyHelp: 'Daily wage earner unable to work during recovery.',
-    helpType: 'Prescription medicines and hospital review support',
-    amount: '24000',
-    familyMembers: '4',
-    status: 'UNDER_REVIEW',
-    submittedAt: '2026-11-26',
-    updates: [
-      'Application received and assigned reference TC-REQ-2026-A104.',
-      'Field coordinator scheduled phone & clinic verification.'
-    ]
-  }
-];
-
 // Seeded plaintext credentials are never embedded in client bundles.
 
 export function AuthProvider({ children }) {
@@ -135,12 +108,12 @@ export function AuthProvider({ children }) {
 
   const [donations, setDonations] = persisted('donations_v2', SEEDED_DONATIONS);
   const [usedPaymentIds, setUsedPaymentIds] = persisted('used_payment_ids', ['PAY-GW-1001']);
-  const [volunteers, setVolunteers] = persisted('volunteers', []);
-  const [partnerships, setPartnerships] = persisted('partnerships', []);
-  const [enquiries, setEnquiries] = persisted('enquiries', []);
-  const [subscribers, setSubscribers] = persisted('subscribers', []);
-  const [requests, setRequests] = persisted('helpRequests', HELP_REQUESTS);
-  const [assistanceRequests, setAssistanceRequests] = persisted('assistanceRequests_v2', SEEDED_ASSISTANCE_REQUESTS);
+  const [volunteers, setVolunteers] = useState([]);
+  const [partnerships, setPartnerships] = useState([]);
+  const [enquiries, setEnquiries] = useState([]);
+  const [subscribers, setSubscribers] = useState([]);
+  const [requests, setRequests] = useState(HELP_REQUESTS);
+  const [assistanceRequests, setAssistanceRequests] = useState([]);
   const [contributions, setContributions] = persisted('contributions', []);
   const [activities, setActivities] = persisted('activities', ACTIVITIES);
 
@@ -174,6 +147,21 @@ export function AuthProvider({ children }) {
     mapRef.current.delete(key);
   };
 
+  const clearSupabaseAdminData = () => {
+    setVolunteers([]);
+    setPartnerships([]);
+    setEnquiries([]);
+    setSubscribers([]);
+    setAssistanceRequests([]);
+    setRequests((items) => items.filter((item) => (
+      ['PUBLISHED', 'ASSISTANCE_IN_PROGRESS', 'PARTIALLY_FULFILLED', 'COMPLETED'].includes(item.status)
+    )));
+    setActivities((items) => items.filter((item) => item.published !== false));
+    setProgrammes((items) => items.filter((item) => item.published !== false));
+    setNews((items) => items.filter((item) => item.published !== false));
+    setStories((items) => items.filter((item) => item.published !== false));
+  };
+
   const ensureSeededUsers = async () => users;
 
   // Sync Supabase Auth session & hydrate public catalogue when Supabase is configured
@@ -181,13 +169,62 @@ export function AuthProvider({ children }) {
     if (!isSupabaseConfigured || !supabase) return undefined;
 
     let mounted = true;
-    authService.syncActiveSupabaseSession()
-      .then((synced) => {
-        if (mounted && synced) {
-          setUser((prev) => ({ ...prev, ...synced, permissions: getEffectivePermissions(synced) }));
-        }
-      })
-      .catch(() => {});
+    let publicHydrationPromise = Promise.resolve();
+    let adminHydrationPromise = null;
+    const hydrateAdminData = () => {
+      if (adminHydrationPromise) return adminHydrationPromise;
+      adminHydrationPromise = publicHydrationPromise.then(() => Promise.allSettled([
+        supabaseDataService.fetchProgrammes(),
+        supabaseDataService.fetchInstitutions(),
+        supabaseDataService.fetchCampaigns(),
+        supabaseDataService.fetchNews(),
+        supabaseDataService.fetchImpactStats(),
+        supabaseDataService.fetchHelpRequests(),
+        supabaseDataService.fetchActivities(),
+        supabaseDataService.fetchGallery(),
+        supabaseDataService.fetchSuccessStories(),
+        supabaseDataService.fetchVolunteers(),
+        supabaseDataService.fetchPartnerships(),
+        supabaseDataService.fetchContactMessages(),
+        supabaseDataService.fetchSubscribers(),
+        supabaseDataService.fetchAssistanceRequests()
+      ])).then(async (results) => {
+        const { data: sessionData } = await supabase.auth.getSession();
+        if (!mounted || !sessionData?.session) return;
+        const [
+          progRes, instRes, campRes, newsRes, impactRes, helpRes, actRes,
+          galleryRes, storiesRes, volunteersRes, partnershipsRes, enquiriesRes,
+          subscribersRes, assistanceRes
+        ] = results;
+        if (progRes.status === 'fulfilled' && progRes.value) setProgrammes(progRes.value);
+        if (instRes.status === 'fulfilled' && instRes.value) setInstitutions(instRes.value);
+        if (campRes.status === 'fulfilled' && campRes.value) setCampaigns(campRes.value);
+        if (newsRes.status === 'fulfilled' && newsRes.value) setNews(newsRes.value);
+        if (impactRes.status === 'fulfilled' && impactRes.value) setImpactStats(impactRes.value);
+        if (helpRes.status === 'fulfilled' && helpRes.value) setRequests(helpRes.value);
+        if (actRes.status === 'fulfilled' && actRes.value) setActivities(actRes.value);
+        if (galleryRes.status === 'fulfilled' && galleryRes.value) setChildrenPhotos(galleryRes.value);
+        if (storiesRes.status === 'fulfilled' && storiesRes.value) setStories(storiesRes.value);
+        if (volunteersRes.status === 'fulfilled' && volunteersRes.value) setVolunteers(volunteersRes.value);
+        if (partnershipsRes.status === 'fulfilled' && partnershipsRes.value) setPartnerships(partnershipsRes.value);
+        if (enquiriesRes.status === 'fulfilled' && enquiriesRes.value) setEnquiries(enquiriesRes.value);
+        if (subscribersRes.status === 'fulfilled' && subscribersRes.value) setSubscribers(subscribersRes.value);
+        if (assistanceRes.status === 'fulfilled' && assistanceRes.value) setAssistanceRequests(assistanceRes.value);
+        results.forEach((result) => {
+          if (result.status === 'rejected') console.error('Supabase admin data hydration failed:', result.reason);
+        });
+      }).finally(() => {
+        adminHydrationPromise = null;
+      });
+      return adminHydrationPromise;
+    };
+
+    const syncSession = async () => {
+      const synced = await authService.syncActiveSupabaseSession();
+      if (!mounted || !synced) return;
+      setUser((prev) => ({ ...prev, ...synced, permissions: getEffectivePermissions(synced) }));
+      if (isAdminConsoleRole(synced.role)) await hydrateAdminData();
+    };
 
     const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
       if (!mounted) return;
@@ -199,38 +236,59 @@ export function AuthProvider({ children }) {
           const synced = await authService.syncActiveSupabaseSession();
           if (mounted && synced) {
             setUser({ ...synced, permissions: getEffectivePermissions(synced) });
+            if (event === 'SIGNED_IN' && isAdminConsoleRole(synced.role)) await hydrateAdminData();
           }
-        } catch {
-          // Keep existing session state
+        } catch (error) {
+          console.error('Supabase session synchronization failed:', error);
         }
       } else if (event === 'SIGNED_OUT') {
         localStorage.removeItem('ngo_jwt');
         localStorage.removeItem('ngo_user');
         setPasswordRecoveryActive(false);
         setUser(null);
+        clearSupabaseAdminData();
       }
     });
 
     if (supabaseDataService.isEnabled()) {
-      Promise.allSettled([
+      publicHydrationPromise = Promise.allSettled([
         supabaseDataService.fetchProgrammes(),
         supabaseDataService.fetchInstitutions(),
         supabaseDataService.fetchCampaigns(),
         supabaseDataService.fetchNews(),
         supabaseDataService.fetchImpactStats(),
         supabaseDataService.fetchHelpRequests(),
-        supabaseDataService.fetchActivities()
-      ]).then(([progRes, instRes, campRes, newsRes, impactRes, helpRes, actRes]) => {
+        supabaseDataService.fetchActivities(),
+        supabaseDataService.fetchGallery(),
+        supabaseDataService.fetchSuccessStories(),
+        supabaseDataService.fetchSiteSetting('home_banner'),
+        supabaseDataService.fetchSiteSetting('banner_posters')
+      ]).then((results) => {
         if (!mounted) return;
-        if (progRes.status === 'fulfilled' && progRes.value?.length) setProgrammes(progRes.value);
-        if (instRes.status === 'fulfilled' && instRes.value?.length) setInstitutions(instRes.value);
-        if (campRes.status === 'fulfilled' && campRes.value?.length) setCampaigns(campRes.value);
-        if (newsRes.status === 'fulfilled' && newsRes.value?.length) setNews(newsRes.value);
-        if (impactRes.status === 'fulfilled' && impactRes.value?.length) setImpactStats(impactRes.value);
-        if (helpRes.status === 'fulfilled' && helpRes.value?.length) setRequests(helpRes.value);
-        if (actRes.status === 'fulfilled' && actRes.value?.length) setActivities(actRes.value);
+        const [
+          progRes, instRes, campRes, newsRes, impactRes, helpRes, actRes,
+          galleryRes, storiesRes, bannerRes, postersRes
+        ] = results;
+        if (progRes.status === 'fulfilled' && progRes.value) setProgrammes(progRes.value);
+        if (instRes.status === 'fulfilled' && instRes.value) setInstitutions(instRes.value);
+        if (campRes.status === 'fulfilled' && campRes.value) setCampaigns(campRes.value);
+        if (newsRes.status === 'fulfilled' && newsRes.value) setNews(newsRes.value);
+        if (impactRes.status === 'fulfilled' && impactRes.value) setImpactStats(impactRes.value);
+        if (helpRes.status === 'fulfilled' && helpRes.value) setRequests(helpRes.value);
+        if (actRes.status === 'fulfilled' && actRes.value) setActivities(actRes.value);
+        if (galleryRes.status === 'fulfilled' && galleryRes.value) setChildrenPhotos(galleryRes.value);
+        if (storiesRes.status === 'fulfilled' && storiesRes.value) setStories(storiesRes.value);
+        if (bannerRes.status === 'fulfilled' && bannerRes.value) setHomeBanner(bannerRes.value);
+        if (postersRes.status === 'fulfilled' && Array.isArray(postersRes.value)) setBannerPosters(postersRes.value);
+        results.forEach((result) => {
+          if (result.status === 'rejected') console.error('Supabase public content hydration failed:', result.reason);
+        });
       });
     }
+
+    syncSession().catch((error) => {
+      if (mounted) console.error('Supabase session synchronization failed:', error);
+    });
 
     return () => {
       mounted = false;
@@ -809,6 +867,7 @@ export function AuthProvider({ children }) {
     setPasswordRecoveryActive(false);
     authService.logout();
     setUser(null);
+    clearSupabaseAdminData();
   };
 
   const safeUsersList = users.map(sanitizeUserForSession);

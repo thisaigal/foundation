@@ -15,20 +15,8 @@ INSERT INTO public.roles (name) VALUES
   ('PARTNERSHIP_MANAGER')
 ON CONFLICT (name) DO NOTHING;
 
--- Default Super Admin (BCrypt hash for: Admin@2026) — link to Supabase Auth when created
-INSERT INTO public.users (unique_id, full_name, email, phone, password_hash, role_id, permissions, active)
-SELECT
-  'TC-ADM-2026-0001',
-  'Platform Super Admin',
-  'admin@ngoplatform.org',
-  '9842300001',
-  '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy',
-  r.id,
-  '',
-  TRUE
-FROM public.roles r
-WHERE r.name = 'SUPER_ADMIN'
-ON CONFLICT (email) DO NOTHING;
+-- Admin accounts must be created through Supabase Auth invitations.
+-- The initial Super Admin is bootstrapped using the configured backend invite endpoint.
 
 INSERT INTO public.institutions (code, slug, name, tagline, introduction, mission_objectives, services, activities, contact_email, location) VALUES
   ('CEDIS', 'cedis', 'Centre for Entrepreneurship Development & Incubation Support', 'Empowering grassroots founders and women entrepreneurs', 'CEDIS equips aspiring rural and urban entrepreneurs with business incubation, mentorship, and market-linkage support.', 'Build sustainable micro-enterprises and women-led collectives.', 'Business Incubation, Micro-Enterprise Mentoring, FPO & Market Linkage', 'Entrepreneurship Bootcamps, Women FPO Packaging Workshops', 'cedis@ngoplatform.org', 'Villuppuram, Tamil Nadu'),

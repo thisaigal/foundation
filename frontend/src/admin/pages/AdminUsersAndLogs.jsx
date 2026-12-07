@@ -1,21 +1,54 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ROLE_LABELS, ROLES, STAFF_PERMISSIONS } from '../../utils/rbac';
-import { validateEmail, validatePasswordStrength } from '../../utils/security';
+import { validateEmail } from '../../utils/security';
+import { adminService } from '../../services/adminService';
+
+function mapAdminUser(user) {
+  const role = typeof user.role === 'string' ? user.role : user.role?.name;
+  const permissions = Array.isArray(user.permissions)
+    ? user.permissions
+    : String(user.permissions || '').split(',').map((permission) => permission.trim()).filter(Boolean);
+
+  return { ...user, role: role || 'DONOR', permissions, active: user.active !== false };
+}
 
 export function AdminUserManagement() {
-  const { user: currentUser, users, createStaffOrUserByAdmin, updateUserAccessByAdmin } = useAuth();
+  const { user: currentUser } = useAuth();
+  const [users, setUsers] = useState([]);
+  const [loadingUsers, setLoadingUsers] = useState(true);
   const [form, setForm] = useState({
     fullName: '',
     email: '',
     phone: '',
-    password: '',
     role: ROLES.TRUST_STAFF,
     permissions: ['HELP_REQUESTS', 'ASSISTANCE_INTAKE']
   });
   const [editingUser, setEditingUser] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  const refreshUsers = async () => {
+    const records = await adminService.listUsers();
+    setUsers((records || []).map(mapAdminUser));
+  };
+
+  useEffect(() => {
+    let active = true;
+    adminService.listUsers()
+      .then((records) => {
+        if (active) setUsers((records || []).map(mapAdminUser));
+      })
+      .catch((err) => {
+        if (active) setError(err.response?.data?.message || err.message || 'Unable to load platform accounts.');
+      })
+      .finally(() => {
+        if (active) setLoadingUsers(false);
+      });
+
+    return () => { active = false; };
+  }, []);
 
   const toggleFormPerm = (key) => {
     setForm((prev) => ({
@@ -47,42 +80,47 @@ export function AdminUserManagement() {
       setError('Enter a valid email address.');
       return;
     }
-    const pwdError = validatePasswordStrength(form.password);
-    if (pwdError) {
-      setError(pwdError);
-      return;
-    }
+    setSubmitting(true);
     try {
-      await createStaffOrUserByAdmin(form);
-      setMessage(`Created ${ROLE_LABELS[form.role] || form.role} account for ${form.email}.`);
+      const invitation = await adminService.inviteUser({
+        ...form,
+        email: form.email.trim().toLowerCase(),
+        permissions: form.role === ROLES.TRUST_STAFF ? form.permissions : []
+      });
+      setMessage(invitation.message || `Invitation sent to ${form.email}.`);
       setForm({
         fullName: '',
         email: '',
         phone: '',
-        password: '',
         role: ROLES.TRUST_STAFF,
         permissions: ['HELP_REQUESTS', 'ASSISTANCE_INTAKE']
       });
+      await refreshUsers();
     } catch (err) {
-      setError(err.message || 'Unable to create user.');
+      setError(err.response?.data?.message || err.message || 'Unable to send invitation.');
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  const handleSaveEdit = (e) => {
+  const handleSaveEdit = async (e) => {
     e.preventDefault();
     if (!editingUser) return;
     setError('');
     setMessage('');
     try {
-      updateUserAccessByAdmin(editingUser.id, {
+      const savedUser = await adminService.updateUserAccess(editingUser.id, {
         role: editingUser.role,
         permissions: editingUser.permissions || [],
         active: editingUser.active
       });
+      setUsers((current) => current.map((item) => (
+        String(item.id) === String(savedUser.id) ? mapAdminUser(savedUser) : item
+      )));
       setMessage(`Updated permissions and status for ${editingUser.email}.`);
       setEditingUser(null);
     } catch (err) {
-      setError(err.message || 'Unable to update user.');
+      setError(err.response?.data?.message || err.message || 'Unable to update user.');
     }
   };
 
@@ -92,17 +130,18 @@ export function AdminUserManagement() {
         <span className="admin-eyebrow">Super Admin Control</span>
         <h2 className="fw-bold text-ngo-primary mb-1">User, Role &amp; Staff Permission Management</h2>
         <p className="text-muted mb-0">
-          Create Trust Staff accounts, assign roles, control module permissions, and activate or suspend accounts.
+          Invite staff or additional Super Admins. Each person sets their own password through a private email link.
         </p>
       </div>
 
-      {message && <div className="alert alert-success py-2 small">{message}</div>}
-      {error && <div className="alert alert-danger py-2 small">{error}</div>}
+      {message && <div className="alert alert-success py-2 small" role="status">{message}</div>}
+      {error && <div className="alert alert-danger py-2 small" role="alert">{error}</div>}
 
       <div className="row g-4">
         <div className="col-xl-5">
           <form className="card ngo-card p-4" onSubmit={handleCreate} noValidate>
-            <h5 className="fw-bold text-ngo-primary mb-3">Create Staff / User Account</h5>
+            <h5 className="fw-bold text-ngo-primary mb-1">Invite a user</h5>
+            <p className="small text-muted mb-3">Supabase sends a one-time invitation link. No password is entered or stored here.</p>
             <div className="mb-2">
               <label className="form-label small fw-semibold w-100">Full Name *
                 <input className="form-control mt-1" required value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
@@ -120,22 +159,19 @@ export function AdminUserManagement() {
                 </label>
               </div>
             </div>
-            <div className="row g-2 mb-3">
-              <div className="col-sm-6">
-                <label className="form-label small fw-semibold w-100">Temporary Password *
-                  <input type="password" className="form-control mt-1" required value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
-                </label>
-              </div>
-              <div className="col-sm-6">
-                <label className="form-label small fw-semibold w-100">Role *
-                  <select className="form-select mt-1" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
-                    <option value={ROLES.TRUST_STAFF}>Trust Staff</option>
-                    <option value={ROLES.SUPER_ADMIN}>Super Admin</option>
-                    <option value={ROLES.DONOR}>Donor</option>
-                    <option value={ROLES.ASSISTANCE_APPLICANT}>Assistance Applicant</option>
-                  </select>
-                </label>
-              </div>
+            <div className="mb-3">
+              <label className="form-label small fw-semibold w-100">Role *
+                <select className="form-select mt-1" value={form.role} onChange={(e) => setForm({ ...form, role: e.target.value })}>
+                  <option value={ROLES.TRUST_STAFF}>Trust Staff</option>
+                  <option value={ROLES.SUPER_ADMIN}>Super Admin</option>
+                  <option value="CONTENT_ADMIN">Trust Staff — Content</option>
+                  <option value="DONATION_MANAGER">Trust Staff — Donations</option>
+                  <option value="VOLUNTEER_MANAGER">Trust Staff — Volunteers</option>
+                  <option value="PARTNERSHIP_MANAGER">Trust Staff — Partnerships</option>
+                  <option value={ROLES.DONOR}>Donor</option>
+                  <option value={ROLES.ASSISTANCE_APPLICANT}>Assistance Applicant</option>
+                </select>
+              </label>
             </div>
 
             {form.role === ROLES.TRUST_STAFF && (
@@ -160,7 +196,9 @@ export function AdminUserManagement() {
               </div>
             )}
 
-            <button type="submit" className="btn btn-ngo-primary w-100">+ Create Account</button>
+            <button type="submit" className="btn btn-ngo-primary w-100" disabled={submitting}>
+              {submitting ? 'Sending invitation…' : 'Send invitation'}
+            </button>
           </form>
         </div>
 
@@ -177,11 +215,15 @@ export function AdminUserManagement() {
                     <select
                       className="form-select mt-1"
                       value={editingUser.role}
-                      disabled={editingUser.id === currentUser?.id}
+                      disabled={String(editingUser.id) === String(currentUser?.id)}
                       onChange={(e) => setEditingUser({ ...editingUser, role: e.target.value })}
                     >
                       <option value={ROLES.TRUST_STAFF}>Trust Staff</option>
                       <option value={ROLES.SUPER_ADMIN}>Super Admin</option>
+                      <option value="CONTENT_ADMIN">Trust Staff — Content</option>
+                      <option value="DONATION_MANAGER">Trust Staff — Donations</option>
+                      <option value="VOLUNTEER_MANAGER">Trust Staff — Volunteers</option>
+                      <option value="PARTNERSHIP_MANAGER">Trust Staff — Partnerships</option>
                       <option value={ROLES.DONOR}>Donor</option>
                       <option value={ROLES.ASSISTANCE_APPLICANT}>Assistance Applicant</option>
                     </select>
@@ -193,7 +235,7 @@ export function AdminUserManagement() {
                       id="edit-user-active"
                       type="checkbox"
                       className="form-check-input"
-                      disabled={editingUser.id === currentUser?.id}
+                      disabled={String(editingUser.id) === String(currentUser?.id)}
                       checked={editingUser.active !== false}
                       onChange={(e) => setEditingUser({ ...editingUser, active: e.target.checked })}
                     />
@@ -233,7 +275,9 @@ export function AdminUserManagement() {
 
           <div className="card ngo-card p-3">
             <h5 className="fw-bold text-ngo-primary mb-3">Platform Accounts ({users.length})</h5>
-            <div className="table-responsive">
+            {loadingUsers ? <div className="text-muted py-3">Loading platform accounts…</div> : null}
+            {!loadingUsers && users.length === 0 ? <div className="text-muted py-3">No accounts are available yet.</div> : null}
+            {!loadingUsers && users.length > 0 ? <div className="table-responsive">
               <table className="table align-middle mb-0">
                 <thead>
                   <tr>
@@ -272,6 +316,7 @@ export function AdminUserManagement() {
                         <button
                           type="button"
                           className="btn btn-outline-primary btn-sm"
+                          disabled={String(u.id) === String(currentUser?.id)}
                           onClick={() => setEditingUser({ ...u, permissions: [...(u.permissions || [])] })}
                         >
                           Manage
@@ -281,7 +326,7 @@ export function AdminUserManagement() {
                   ))}
                 </tbody>
               </table>
-            </div>
+            </div> : null}
           </div>
         </div>
       </div>
@@ -290,9 +335,32 @@ export function AdminUserManagement() {
 }
 
 export function AdminAuditLogs() {
-  const { auditLogs } = useAuth();
+  const { user } = useAuth();
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [loadError, setLoadError] = useState('');
+  const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState('');
   const [actionFilter, setActionFilter] = useState('ALL');
+
+  useEffect(() => {
+    let active = true;
+    adminService.listAuditLogs()
+      .then((records) => {
+        if (active) setAuditLogs((records || []).map((record) => ({
+          ...record,
+          timestamp: record.createdAt || record.timestamp,
+          actorEmail: record.adminUser?.email || record.actorEmail || '—',
+          actorRole: record.adminUser?.role?.name || record.actorRole || '—'
+        })));
+      })
+      .catch((err) => {
+        if (active) setLoadError(err.response?.data?.message || err.message || 'Unable to load audit logs.');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [user?.id]);
 
   const actions = useMemo(() => ['ALL', ...new Set(auditLogs.map((l) => l.action))], [auditLogs]);
   const filtered = useMemo(() => auditLogs.filter((log) => {
@@ -308,6 +376,9 @@ export function AdminAuditLogs() {
         <h2 className="fw-bold text-ngo-primary mb-1">Security &amp; Audit Logs</h2>
         <p className="text-muted mb-0">Review authentication attempts, role changes, gateway verifications, and request updates.</p>
       </div>
+
+      {loadError && <div className="alert alert-danger" role="alert">{loadError}</div>}
+      {loading && <div className="text-muted py-3">Loading audit logs…</div>}
 
       <div className="card ngo-card p-3 mb-4">
         <div className="row g-2">

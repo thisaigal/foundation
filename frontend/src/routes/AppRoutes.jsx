@@ -2,6 +2,7 @@ import React from 'react';
 import { Routes, Route, Outlet, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../utils/rbac';
+import { supabaseDataService } from '../services/supabaseDataService';
 import Header from '../components/layout/Header';
 import Footer from '../components/layout/Footer';
 import ProtectedRoute from './ProtectedRoute';
@@ -33,6 +34,7 @@ import ApplicantDashboard from '../pages/applicant/ApplicantDashboard';
 
 import AdminLayout from '../admin/layout/AdminLayout';
 import AdminLogin from '../admin/pages/AdminLogin';
+import InitialAdminSetup from '../admin/pages/InitialAdminSetup';
 import Dashboard from '../admin/pages/Dashboard';
 import AdminContent from '../admin/pages/AdminContent';
 import AdminReports from '../admin/pages/AdminReports';
@@ -76,7 +78,7 @@ function PublicLayout() {
 }
 
 export default function AppRoutes() {
-  const { partnerships, setPartnerships, enquiries, setEnquiries, subscribers, setSubscribers, stories, contributions } = useAuth();
+  const { partnerships, setPartnerships, enquiries, setEnquiries, subscribers, setSubscribers, stories, setStories, contributions } = useAuth();
   const donorRecords = [
     ...new Map(
       contributions.map((item) => [
@@ -171,6 +173,7 @@ export default function AppRoutes() {
       </Route>
 
       <Route path="/admin/login" element={<AdminLogin />} />
+      <Route path="/admin/initial-setup" element={<InitialAdminSetup />} />
 
       <Route
         path="/admin"
@@ -192,13 +195,13 @@ export default function AppRoutes() {
         <Route path="campaigns" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CAMPAIGNS"><AdminCampaigns /></ProtectedRoute>} />
         <Route path="donations" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="DONATIONS"><AdminDonations /></ProtectedRoute>} />
         <Route path="volunteers" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="VOLUNTEERS"><AdminVolunteers /></ProtectedRoute>} />
-        <Route path="partnerships" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="PARTNERSHIPS"><AdminSimpleSection title="CSR Partnership Management" description="Review and manage corporate & institutional partnership enquiries." items={partnerships} onDelete={(id) => setPartnerships((p) => p.filter((x) => x.id !== id))} /></ProtectedRoute>} />
+        <Route path="partnerships" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="PARTNERSHIPS"><AdminSimpleSection title="CSR Partnership Management" description="Review and manage corporate & institutional partnership enquiries." items={partnerships} onDelete={async (id) => { await supabaseDataService.deletePartnership(id); setPartnerships((items) => items.filter((item) => String(item.id) !== String(id))); }} /></ProtectedRoute>} />
         <Route path="news" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminNews /></ProtectedRoute>} />
         <Route path="gallery" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminGallery /></ProtectedRoute>} />
         <Route path="impact" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminImpactContent /></ProtectedRoute>} />
-        <Route path="enquiries" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="ENQUIRIES"><AdminSimpleSection title="Contact Enquiries" description="View and manage contact messages submitted from the public website." items={enquiries} onDelete={(id) => setEnquiries((p) => p.filter((x) => x.id !== id))} /></ProtectedRoute>} />
-        <Route path="testimonials" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminSimpleSection title="Testimonials & Stories" description="Manage published community testimonials and stories." items={stories} /></ProtectedRoute>} />
-        <Route path="subscribers" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="ENQUIRIES"><AdminSimpleSection title="Newsletter Subscribers" description="Manage active newsletter email subscribers." items={subscribers} onDelete={(id) => setSubscribers((p) => p.filter((x) => x.id !== id))} /></ProtectedRoute>} />
+        <Route path="enquiries" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="ENQUIRIES"><AdminSimpleSection title="Contact Enquiries" description="View and manage contact messages submitted from the public website." items={enquiries} onDelete={async (id) => { await supabaseDataService.deleteContactMessage(id); setEnquiries((items) => items.filter((item) => String(item.id) !== String(id))); }} /></ProtectedRoute>} />
+        <Route path="testimonials" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminSimpleSection title="Testimonials & Stories" description="Manage published community testimonials and stories." items={stories} onDelete={async (id) => { await supabaseDataService.deleteSuccessStory(id); setStories((items) => items.filter((item) => String(item.id) !== String(id))); }} /></ProtectedRoute>} />
+        <Route path="subscribers" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="ENQUIRIES"><AdminSimpleSection title="Newsletter Subscribers" description="Manage active newsletter email subscribers." items={subscribers} onDelete={async (id) => { await supabaseDataService.deleteSubscriber(id); setSubscribers((items) => items.filter((item) => String(item.id) !== String(id))); }} /></ProtectedRoute>} />
         <Route path="users" element={<ProtectedRoute allowedRoles={[ROLES.SUPER_ADMIN]} requiredPermission="USER_MANAGEMENT"><AdminUserManagement /></ProtectedRoute>} />
         <Route path="audit-logs" element={<ProtectedRoute allowedRoles={[ROLES.SUPER_ADMIN]} requiredPermission="AUDIT_LOGS"><AdminAuditLogs /></ProtectedRoute>} />
         <Route path="reports" element={<ProtectedRoute allowedRoles={[ROLES.SUPER_ADMIN]} requiredPermission="REPORTS"><AdminReports /></ProtectedRoute>} />
