@@ -10,7 +10,9 @@ import { URGENT_DONATION_REQUIREMENTS } from '../../data/platformData';
 import { sanitizeImageUrl, sanitizeNavigationLink, validateEmail } from '../../utils/security';
 
 export default function Home() {
-  const { programmes, institutions, campaigns, news, impactStats, stories, setSubscribers, homeBanner, bannerPosters } = useAuth();
+  const { programmes, institutions, campaigns, news, impactStats, stories, setSubscribers, homeBanner, bannerPosters, urgentDonations } = useAuth();
+  const urgentNeeds = (urgentDonations && urgentDonations.length ? urgentDonations : URGENT_DONATION_REQUIREMENTS)
+    .filter((need) => need.active !== false);
   const [newsletterEmail, setNewsletterEmail] = useState('');
   const [subMessage, setSubMessage] = useState('');
   const [subError, setSubError] = useState('');
@@ -71,11 +73,21 @@ export default function Home() {
           }
         });
       },
-      { threshold: 0.12, rootMargin: '0px 0px -30px 0px' }
+      { threshold: 0.05, rootMargin: '0px 0px -10px 0px' }
     );
-    sections.forEach((el) => observer.observe(el));
-    return () => observer.disconnect();
-  }, []);
+    sections.forEach((el) => {
+      if (!el.classList.contains('is-visible')) {
+        observer.observe(el);
+      }
+    });
+    const fallbackTimer = window.setTimeout(() => {
+      sections.forEach((el) => el.classList.add('is-visible'));
+    }, 900);
+    return () => {
+      window.clearTimeout(fallbackTimer);
+      observer.disconnect();
+    };
+  }, [featuredCampaign?.id, institutions.length, programmes.length, stories.length, news.length]);
 
   const toggleSavePoster = (posterId) => {
     setSavedPosterIds((prev) => (
@@ -314,17 +326,22 @@ export default function Home() {
             <Link to="/donate" className="btn btn-outline-primary btn-sm">View Donation Options &rarr;</Link>
           </div>
           <div className="row g-4">
-            {URGENT_DONATION_REQUIREMENTS.map((need) => {
-              const progress = Math.min(100, Math.round((need.raisedAmount / need.goalAmount) * 100));
+            {urgentNeeds.map((need) => {
+              const goal = Math.max(1, Number(need.goalAmount || 1));
+              const raised = Number(need.raisedAmount || 0);
+              const progress = Math.min(100, Math.round((raised / goal) * 100));
               return <div key={need.id} className="col-md-6 col-xl-4">
                 <article className="card urgent-donation-card h-100 overflow-hidden">
-                  <div className="position-relative"><img src={need.imageUrl} alt={need.title} /><span className="urgent-donation-badge">{need.eyebrow}</span></div>
+                  <div className="position-relative">
+                    <img src={sanitizeImageUrl(need.imageUrl, '/images/thisaigal/thisaigal_community_outreach2.jpeg')} alt={need.title} />
+                    <span className="urgent-donation-badge">{need.eyebrow || 'Urgent need'}</span>
+                  </div>
                   <div className="card-body p-4 d-flex flex-column">
                     <h5 className="fw-bold text-ngo-primary">{need.title}</h5>
                     <p className="small text-muted flex-grow-1">{need.summary}</p>
-                    <div className="d-flex justify-content-between small mb-2"><span>Raised <strong>₹{need.raisedAmount.toLocaleString('en-IN')}</strong></span><span>Goal <strong>₹{need.goalAmount.toLocaleString('en-IN')}</strong></span></div>
+                    <div className="d-flex justify-content-between small mb-2"><span>Raised <strong>₹{raised.toLocaleString('en-IN')}</strong></span><span>Goal <strong>₹{Number(need.goalAmount || 0).toLocaleString('en-IN')}</strong></span></div>
                     <div className="progress mb-3" role="progressbar" aria-label={`${progress}% funded`} aria-valuenow={progress} aria-valuemin="0" aria-valuemax="100"><div className="progress-bar" style={{ width: `${progress}%` }} /></div>
-                    <Link to={need.link} className="btn btn-ngo-teal w-100">Donate to this need &rarr;</Link>
+                    <Link to={sanitizeNavigationLink(need.link, '/donate')} className="btn btn-ngo-teal w-100">Donate to this need &rarr;</Link>
                   </div>
                 </article>
               </div>;

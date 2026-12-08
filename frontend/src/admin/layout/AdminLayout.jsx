@@ -3,39 +3,67 @@ import { NavLink, Link, Outlet, useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { ROLE_LABELS, ROLES, hasPermission } from '../../utils/rbac';
 
-const ADMIN_NAV = [
-  { to: '/admin', label: '1. Dashboard Overview', end: true, permission: null },
-  { to: '/admin/content', label: '2. Website Content', permission: 'CONTENT' },
-  { to: '/admin/help-requests', label: '3. Help Requests', permission: 'HELP_REQUESTS' },
-  { to: '/admin/assistance-requests', label: '4. Direct Assistance Intake', permission: 'ASSISTANCE_INTAKE' },
-  { to: '/admin/contributors', label: '5. Supporters', permission: 'SUPPORTERS' },
-  { to: '/admin/contributions', label: '6. Contributions', permission: 'CONTRIBUTIONS' },
-  { to: '/admin/about', label: '7. About Management', permission: 'CONTENT' },
-  { to: '/admin/programmes', label: '8. Programme Management', permission: 'PROGRAMMES' },
-  { to: '/admin/institutions', label: '9. Institution Management', permission: 'INSTITUTIONS' },
-  { to: '/admin/campaigns', label: '10. Campaign Management', permission: 'CAMPAIGNS' },
-  { to: '/admin/donations', label: '11. Donation Management', permission: 'DONATIONS' },
-  { to: '/admin/volunteers', label: '12. Volunteer Management', permission: 'VOLUNTEERS' },
-  { to: '/admin/partnerships', label: '13. Partnership Management', permission: 'PARTNERSHIPS' },
-  { to: '/admin/news', label: '14. News Management', permission: 'CONTENT' },
-  { to: '/admin/gallery', label: '15. Gallery Management', permission: 'CONTENT' },
-  { to: '/admin/impact', label: '16. Impact Management', permission: 'CONTENT' },
-  { to: '/admin/enquiries', label: '17. Contact Management', permission: 'ENQUIRIES' },
-  { to: '/admin/testimonials', label: '18. Testimonials', permission: 'CONTENT' },
-  { to: '/admin/subscribers', label: '19. Newsletter Subscribers', permission: 'ENQUIRIES' },
-  { to: '/admin/users', label: '20. User & Role Management', permission: 'USER_MANAGEMENT' },
-  { to: '/admin/audit-logs', label: '21. Audit Logs', permission: 'AUDIT_LOGS' },
-  { to: '/admin/reports', label: '22. Reports & Analytics', permission: 'REPORTS', superAdminOnly: true },
-  { to: '/admin/settings', label: '23. Settings', permission: 'SETTINGS' }
+const ADMIN_NAV_GROUPS = [
+  {
+    heading: 'Overview',
+    items: [
+      { to: '/admin', label: 'Dashboard Overview', end: true, permission: null }
+    ]
+  },
+  {
+    heading: 'Urgent Aid & Intake',
+    items: [
+      { to: '/admin/assistance-requests', label: 'Assistance Applications', permission: 'ASSISTANCE_INTAKE' },
+      { to: '/admin/urgent-donations', label: 'Urgent Donation Cards', permission: 'HELP_REQUESTS' },
+      { to: '/admin/help-requests', label: 'Public Help Requests', permission: 'HELP_REQUESTS' },
+      { to: '/admin/contributions', label: 'Help Pledges', permission: 'CONTRIBUTIONS' }
+    ]
+  },
+  {
+    heading: 'Website & Media',
+    items: [
+      { to: '/admin/content', label: 'Content Studio (All Cards)', permission: 'CONTENT' },
+      { to: '/admin/institutions', label: 'Institutions', permission: 'INSTITUTIONS' },
+      { to: '/admin/programmes', label: 'Programmes', permission: 'PROGRAMMES' },
+      { to: '/admin/campaigns', label: 'Campaigns', permission: 'CAMPAIGNS' },
+      { to: '/admin/news', label: 'News & Events', permission: 'CONTENT' },
+      { to: '/admin/gallery', label: 'Photo Gallery', permission: 'CONTENT' },
+      { to: '/admin/impact', label: 'Impact & Stories', permission: 'CONTENT' }
+    ]
+  },
+  {
+    heading: 'Donations & Community',
+    items: [
+      { to: '/admin/donations', label: 'Donations & Lookup', permission: 'DONATIONS' },
+      { to: '/admin/volunteers', label: 'Volunteers', permission: 'VOLUNTEERS' },
+      { to: '/admin/partnerships', label: 'Partnerships', permission: 'PARTNERSHIPS' },
+      { to: '/admin/enquiries', label: 'Contact Enquiries', permission: 'ENQUIRIES' },
+      { to: '/admin/subscribers', label: 'Newsletter', permission: 'ENQUIRIES' }
+    ]
+  },
+  {
+    heading: 'Administration',
+    items: [
+      { to: '/admin/users', label: 'Users & Permissions', permission: 'USER_MANAGEMENT' },
+      { to: '/admin/audit-logs', label: 'Audit Logs', permission: 'AUDIT_LOGS' },
+      { to: '/admin/reports', label: 'Reports & Export', permission: 'REPORTS', superAdminOnly: true }
+    ]
+  }
 ];
 
 export default function AdminLayout() {
   const { user, logout } = useAuth();
   const navigate = useNavigate();
-  const visibleNav = ADMIN_NAV.filter((item) => (
-    (!item.superAdminOnly || user?.role === ROLES.SUPER_ADMIN)
-    && hasPermission(user, item.permission)
-  ));
+
+  const visibleGroups = ADMIN_NAV_GROUPS
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => (
+        (!item.superAdminOnly || user?.role === ROLES.SUPER_ADMIN)
+        && hasPermission(user, item.permission)
+      ))
+    }))
+    .filter((group) => group.items.length > 0);
 
   const handleLogout = () => {
     logout();
@@ -49,11 +77,20 @@ export default function AdminLayout() {
           <div className="fw-bold fs-5 mb-3 pb-2 border-bottom border-secondary">
             TrustConnect Console
           </div>
-          <nav className="nav flex-column gap-1 flex-grow-1">
-            {visibleNav.map((item) => (
-              <NavLink key={item.to} to={item.to} end={item.end} className="nav-link">
-                {item.label}
-              </NavLink>
+          <nav className="nav flex-column gap-3 flex-grow-1">
+            {visibleGroups.map((group) => (
+              <div key={group.heading}>
+                <div className="text-uppercase small fw-bold px-2 mb-1" style={{ fontSize: '0.68rem', letterSpacing: '0.1em', color: 'rgba(255,255,255,0.55)' }}>
+                  {group.heading}
+                </div>
+                <div className="d-flex flex-column gap-1">
+                  {group.items.map((item) => (
+                    <NavLink key={item.to} to={item.to} end={item.end} className="nav-link">
+                      {item.label}
+                    </NavLink>
+                  ))}
+                </div>
+              </div>
             ))}
           </nav>
           <Link to="/" className="btn btn-outline-light btn-sm mt-3">&larr; Public Website</Link>

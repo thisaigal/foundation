@@ -60,20 +60,22 @@ export function mapCampaignRow(row) {
 }
 
 export function mapInstitutionRow(row) {
+  const imageUrl = row.hero_image_url || '';
   return {
     id: row.id,
     code: row.code,
     slug: row.slug,
     name: row.name,
-    tagline: row.tagline,
-    introduction: row.introduction,
-    missionObjectives: row.mission_objectives,
-    services: row.services,
-    activities: row.activities,
-    contactEmail: row.contact_email,
-    contactPhone: row.contact_phone,
-    location: row.location,
-    heroImageUrl: row.hero_image_url
+    tagline: row.tagline || '',
+    introduction: row.introduction || '',
+    missionObjectives: row.mission_objectives || '',
+    services: row.services || '',
+    activities: row.activities || '',
+    contactEmail: row.contact_email || '',
+    contactPhone: row.contact_phone || '',
+    location: row.location || '',
+    heroImageUrl: imageUrl,
+    image: imageUrl
   };
 }
 
@@ -190,6 +192,7 @@ export function mapAssistanceRequestRow(row) {
   return {
     id: row.id,
     referenceNumber: row.reference_number,
+    verificationCode: row.verification_code || '',
     fullName: row.full_name,
     age: row.age || '',
     phone: row.phone || '',
@@ -205,6 +208,53 @@ export function mapAssistanceRequestRow(row) {
     status: row.status,
     submittedAt: row.submitted_at || null,
     updates: Array.isArray(row.updates) ? row.updates : []
+  };
+}
+
+export function mapHelpRequestRow(row) {
+  return {
+    id: row.id,
+    displayName: row.display_name,
+    category: row.category,
+    categoryKey: row.category_key,
+    location: row.location,
+    urgency: row.urgency,
+    status: row.status,
+    verified: Boolean(row.verified),
+    title: row.title,
+    summary: row.summary || '',
+    story: row.story || '',
+    whyHelp: row.why_help || '',
+    supportType: row.support_type || '',
+    requiredAmount: Number(row.required_amount || 0),
+    receivedAmount: Number(row.received_amount || 0),
+    contributors: Number(row.contributors || 0),
+    image: row.image_url || '',
+    consent: Boolean(row.consent),
+    appreciation: row.appreciation || '',
+    completedAt: row.completed_at || null,
+    updatedAt: row.updated_at ? String(row.updated_at).slice(0, 10) : '',
+    updates: Array.isArray(row.updates) ? row.updates : []
+  };
+}
+
+export function mapContributionRow(row) {
+  return {
+    id: row.id,
+    requestId: row.help_request_id,
+    helpRequestId: row.help_request_id,
+    donorUserId: row.donor_user_id,
+    donorName: row.donor_name,
+    email: row.email,
+    phone: row.phone || '',
+    type: row.support_type || 'Financial Assistance',
+    supportType: row.support_type || 'Financial Assistance',
+    amount: Number(row.pledged_amount || 0),
+    pledgedAmount: Number(row.pledged_amount || 0),
+    message: row.message || '',
+    anonymousPublic: Boolean(row.anonymous_public),
+    status: row.status || 'PENDING_VERIFICATION',
+    createdAt: row.created_at ? String(row.created_at).slice(0, 10) : ''
   };
 }
 
@@ -380,6 +430,16 @@ export const supabaseDataService = {
     return (data || []).map(mapAssistanceRequestRow);
   },
 
+  async fetchContributions() {
+    if (!this.isEnabled()) return null;
+    const { data, error } = await supabase
+      .from('contributions')
+      .select('*')
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data || []).map(mapContributionRow);
+  },
+
   async fetchSiteSetting(key) {
     if (!this.isEnabled()) return null;
     const { data, error } = await supabase
@@ -432,22 +492,52 @@ export const supabaseDataService = {
 
   async updateContentCard(section, item) {
     if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const resolvedImage = item.heroImageUrl ?? item.imageUrl ?? item.image;
     const tableBySection = {
-      programmes: { table: 'programmes', fields: { title: 'title', heroImageUrl: 'hero_image_url', shortDescription: 'short_description' }, map: mapProgrammeRow },
-      institutions: { table: 'institutions', fields: { name: 'name', heroImageUrl: 'hero_image_url', tagline: 'tagline' }, map: mapInstitutionRow },
-      campaigns: { table: 'campaigns', fields: { title: 'title', imageUrl: 'image_url', summary: 'summary' }, select: '*, programme:programmes(title)', map: mapCampaignRow },
-      news: { table: 'news', fields: { title: 'title', imageUrl: 'image_url', summary: 'summary' }, map: mapNewsRow }
+      programmes: {
+        table: 'programmes',
+        payload: {
+          ...(item.title !== undefined ? { title: item.title } : {}),
+          ...(resolvedImage !== undefined ? { hero_image_url: resolvedImage } : {}),
+          ...(item.shortDescription !== undefined ? { short_description: item.shortDescription } : {})
+        },
+        map: mapProgrammeRow
+      },
+      institutions: {
+        table: 'institutions',
+        payload: {
+          ...(item.name !== undefined ? { name: item.name } : {}),
+          ...(resolvedImage !== undefined ? { hero_image_url: resolvedImage } : {}),
+          ...(item.tagline !== undefined ? { tagline: item.tagline } : {}),
+          ...(item.location !== undefined ? { location: item.location } : {})
+        },
+        map: mapInstitutionRow
+      },
+      campaigns: {
+        table: 'campaigns',
+        payload: {
+          ...(item.title !== undefined ? { title: item.title } : {}),
+          ...(resolvedImage !== undefined ? { image_url: resolvedImage } : {}),
+          ...(item.summary !== undefined ? { summary: item.summary } : {})
+        },
+        select: '*, programme:programmes(title)',
+        map: mapCampaignRow
+      },
+      news: {
+        table: 'news',
+        payload: {
+          ...(item.title !== undefined ? { title: item.title } : {}),
+          ...(resolvedImage !== undefined ? { image_url: resolvedImage } : {}),
+          ...(item.summary !== undefined ? { summary: item.summary } : {})
+        },
+        map: mapNewsRow
+      }
     };
     const config = tableBySection[section];
     if (!config || !item?.id) throw new Error('Unsupported content section or missing record ID.');
-    const payload = Object.fromEntries(
-      Object.entries(config.fields)
-        .filter(([key]) => Object.prototype.hasOwnProperty.call(item, key))
-        .map(([key, column]) => [column, item[key]])
-    );
     const { data, error } = await supabase
       .from(config.table)
-      .update(payload)
+      .update(config.payload)
       .eq('id', item.id)
       .select(config.select || '*')
       .single();
@@ -464,6 +554,11 @@ export const supabaseDataService = {
         title: item.title,
         short_description: item.shortDescription,
         overview: item.overview || null,
+        problems_addressed: item.problemsAddressed || null,
+        objectives: item.objectives || null,
+        activities_services: item.activitiesServices || null,
+        target_beneficiaries: item.targetBeneficiaries || null,
+        implementation_approach: item.implementationApproach || null,
         hero_image_url: item.heroImageUrl || null,
         published: item.published !== false
       })
@@ -482,6 +577,11 @@ export const supabaseDataService = {
         title: item.title,
         short_description: item.shortDescription,
         overview: item.overview || null,
+        problems_addressed: item.problemsAddressed || null,
+        objectives: item.objectives || null,
+        activities_services: item.activitiesServices || null,
+        target_beneficiaries: item.targetBeneficiaries || null,
+        implementation_approach: item.implementationApproach || null,
         hero_image_url: item.heroImageUrl || null,
         published: item.published !== false
       })
@@ -500,6 +600,7 @@ export const supabaseDataService = {
 
   async createInstitution(item) {
     if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const toText = (val) => (Array.isArray(val) ? val.join(', ') : (val || null));
     const { data, error } = await supabase
       .from('institutions')
       .insert({
@@ -507,8 +608,14 @@ export const supabaseDataService = {
         slug: item.slug,
         name: item.name,
         tagline: item.tagline || null,
+        introduction: item.introduction || null,
+        mission_objectives: item.missionObjectives || null,
+        services: toText(item.services),
+        activities: toText(item.activities),
+        contact_email: item.contactEmail || null,
+        contact_phone: item.contactPhone || null,
         location: item.location || null,
-        hero_image_url: item.heroImageUrl || null
+        hero_image_url: item.heroImageUrl || item.image || null
       })
       .select('*')
       .single();
@@ -518,6 +625,7 @@ export const supabaseDataService = {
 
   async updateInstitution(item) {
     if (!this.isEnabled()) throw new Error('Supabase is not configured for website content updates.');
+    const toText = (val) => (Array.isArray(val) ? val.join(', ') : (val || null));
     const { data, error } = await supabase
       .from('institutions')
       .update({
@@ -525,8 +633,14 @@ export const supabaseDataService = {
         slug: item.slug,
         name: item.name,
         tagline: item.tagline || null,
+        introduction: item.introduction || null,
+        mission_objectives: item.missionObjectives || null,
+        services: toText(item.services),
+        activities: toText(item.activities),
+        contact_email: item.contactEmail || null,
+        contact_phone: item.contactPhone || null,
         location: item.location || null,
-        hero_image_url: item.heroImageUrl || null
+        hero_image_url: item.heroImageUrl || item.image || null
       })
       .eq('id', item.id)
       .select('*')
@@ -737,10 +851,34 @@ export const supabaseDataService = {
     if (error) throw error;
   },
 
+  async updatePartnershipStatus(id, status) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for partnership management.');
+    const { data, error } = await supabase
+      .from('partnerships')
+      .update({ status })
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapPartnershipRow(data);
+  },
+
   async deletePartnership(id) {
     if (!this.isEnabled()) throw new Error('Supabase is not configured for partnership management.');
     const { error } = await supabase.from('partnerships').delete().eq('id', id);
     if (error) throw error;
+  },
+
+  async updateContactMessageStatus(id, status) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for enquiry management.');
+    const { data, error } = await supabase
+      .from('contact_messages')
+      .update({ status })
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapContactMessageRow(data);
   },
 
   async deleteContactMessage(id) {
@@ -755,6 +893,70 @@ export const supabaseDataService = {
     if (error) throw error;
   },
 
+  async createHelpRequest(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for help request management.');
+    const { data, error } = await supabase
+      .from('help_requests')
+      .insert({
+        id: item.id,
+        display_name: item.displayName,
+        category: item.category,
+        category_key: item.categoryKey,
+        location: item.location,
+        urgency: item.urgency || 'MEDIUM',
+        status: item.status || 'PUBLISHED',
+        verified: ['VERIFIED', 'PUBLISHED', 'ASSISTANCE_IN_PROGRESS', 'PARTIALLY_FULFILLED', 'COMPLETED'].includes(item.status || 'PUBLISHED'),
+        title: item.title,
+        summary: item.summary || '',
+        story: item.story || '',
+        why_help: item.whyHelp || '',
+        support_type: item.supportType || '',
+        required_amount: Number(item.requiredAmount || 0),
+        received_amount: Number(item.receivedAmount || 0),
+        contributors: Number(item.contributors || 0),
+        image_url: item.image || '/images/thisaigal/thisaigal_community_outreach2.jpeg',
+        consent: item.consent !== false,
+        updates: Array.isArray(item.updates) ? item.updates : ['Verified and published by trust team.']
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapHelpRequestRow(data);
+  },
+
+  async updateHelpRequest(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for help request management.');
+    const status = item.status || 'PUBLISHED';
+    const { data, error } = await supabase
+      .from('help_requests')
+      .update({
+        display_name: item.displayName,
+        category: item.category,
+        category_key: item.categoryKey,
+        location: item.location,
+        urgency: item.urgency || 'MEDIUM',
+        status,
+        verified: ['VERIFIED', 'PUBLISHED', 'ASSISTANCE_IN_PROGRESS', 'PARTIALLY_FULFILLED', 'COMPLETED'].includes(status),
+        title: item.title,
+        summary: item.summary || '',
+        story: item.story || '',
+        why_help: item.whyHelp || '',
+        support_type: item.supportType || '',
+        required_amount: Number(item.requiredAmount || 0),
+        received_amount: Number(item.receivedAmount || 0),
+        contributors: Number(item.contributors || 0),
+        image_url: item.image || '/images/thisaigal/thisaigal_community_outreach2.jpeg',
+        consent: item.consent !== false,
+        appreciation: item.appreciation || null,
+        updates: Array.isArray(item.updates) ? item.updates : []
+      })
+      .eq('id', item.id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapHelpRequestRow(data);
+  },
+
   async updateHelpRequestStatus(id, status) {
     if (!this.isEnabled()) throw new Error('Supabase is not configured for help request management.');
     const { data, error } = await supabase
@@ -764,30 +966,13 @@ export const supabaseDataService = {
       .select('*')
       .single();
     if (error) throw error;
-    return {
-      id: data.id,
-      displayName: data.display_name,
-      category: data.category,
-      categoryKey: data.category_key,
-      location: data.location,
-      urgency: data.urgency,
-      status: data.status,
-      verified: Boolean(data.verified),
-      title: data.title,
-      summary: data.summary,
-      story: data.story,
-      whyHelp: data.why_help,
-      supportType: data.support_type,
-      requiredAmount: Number(data.required_amount || 0),
-      receivedAmount: Number(data.received_amount || 0),
-      contributors: Number(data.contributors || 0),
-      image: data.image_url,
-      consent: Boolean(data.consent),
-      appreciation: data.appreciation || '',
-      completedAt: data.completed_at || null,
-      updatedAt: data.updated_at ? String(data.updated_at).slice(0, 10) : '',
-      updates: Array.isArray(data.updates) ? data.updates : []
-    };
+    return mapHelpRequestRow(data);
+  },
+
+  async deleteHelpRequest(id) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for help request management.');
+    const { error } = await supabase.from('help_requests').delete().eq('id', id);
+    if (error) throw error;
   },
 
   async updateAssistanceRequestStatus(id, status, note, currentUpdates = []) {
@@ -800,6 +985,111 @@ export const supabaseDataService = {
       .single();
     if (error) throw error;
     return mapAssistanceRequestRow(data);
+  },
+
+  async deleteAssistanceRequest(id) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for assistance request management.');
+    const { error } = await supabase.from('assistance_requests').delete().eq('id', id);
+    if (error) throw error;
+  },
+
+  async submitContribution(record) {
+    if (!this.isEnabled()) return null;
+    const { data, error } = await supabase
+      .from('contributions')
+      .insert({
+        id: record.id,
+        help_request_id: record.requestId || record.helpRequestId || null,
+        donor_user_id: typeof record.donorUserId === 'number' ? record.donorUserId : null,
+        donor_name: record.donorName,
+        email: record.email,
+        phone: record.phone || null,
+        support_type: record.type || record.supportType || 'Financial Assistance',
+        pledged_amount: Number(record.amount || record.pledgedAmount || 0),
+        message: record.message || null,
+        anonymous_public: Boolean(record.anonymousPublic),
+        status: record.status || 'PENDING_VERIFICATION'
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapContributionRow(data);
+  },
+
+  async updateContributionStatus(id, status) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for contribution management.');
+    const { data, error } = await supabase
+      .from('contributions')
+      .update({ status })
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapContributionRow(data);
+  },
+
+  async deleteContribution(id) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for contribution management.');
+    const { error } = await supabase.from('contributions').delete().eq('id', id);
+    if (error) throw error;
+  },
+
+  async fetchAdminUsers() {
+    if (!this.isEnabled()) return null;
+    const { data, error } = await supabase
+      .from('users')
+      .select('id, supabase_auth_id, unique_id, full_name, email, phone, permissions, active, created_at, role:roles(name)')
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data || []).map((row) => mapUserRow(row));
+  },
+
+  async updateAdminUserAccess(userId, { role, permissions, active }) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured.');
+    let roleId;
+    if (role) {
+      const { data: roleRow, error: roleErr } = await supabase
+        .from('roles')
+        .select('id')
+        .eq('name', role)
+        .single();
+      if (roleErr || !roleRow) throw roleErr || new Error('Role not found.');
+      roleId = roleRow.id;
+    }
+    const payload = {
+      ...(roleId ? { role_id: roleId } : {}),
+      ...(permissions !== undefined
+        ? { permissions: role === 'TRUST_STAFF' ? permissions.join(',') : '' }
+        : {}),
+      ...(typeof active === 'boolean' ? { active } : {})
+    };
+    const { data, error } = await supabase
+      .from('users')
+      .update(payload)
+      .eq('id', userId)
+      .select('id, supabase_auth_id, unique_id, full_name, email, phone, permissions, active, created_at, role:roles(name)')
+      .single();
+    if (error) throw error;
+    return mapUserRow(data);
+  },
+
+  async fetchAuditLogs() {
+    if (!this.isEnabled()) return null;
+    const { data, error } = await supabase
+      .from('audit_logs')
+      .select('id, action, entity_name, entity_id, details, created_at, adminUser:users(email, role:roles(name))')
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (error) throw error;
+    return (data || []).map((row) => ({
+      id: row.id,
+      action: row.action,
+      entityName: row.entity_name,
+      entityId: row.entity_id,
+      details: row.details,
+      createdAt: row.created_at,
+      adminUser: row.adminUser || null
+    }));
   },
 
   async createDonation(payload) {
@@ -912,30 +1202,7 @@ export const supabaseDataService = {
       .select('*')
       .order('updated_at', { ascending: false });
     if (error) throw error;
-    return (data || []).map((row) => ({
-      id: row.id,
-      displayName: row.display_name,
-      category: row.category,
-      categoryKey: row.category_key,
-      location: row.location,
-      urgency: row.urgency,
-      status: row.status,
-      verified: Boolean(row.verified),
-      title: row.title,
-      summary: row.summary,
-      story: row.story,
-      whyHelp: row.why_help,
-      supportType: row.support_type,
-      requiredAmount: Number(row.required_amount || 0),
-      receivedAmount: Number(row.received_amount || 0),
-      contributors: Number(row.contributors || 0),
-      image: row.image_url,
-      consent: Boolean(row.consent),
-      appreciation: row.appreciation || '',
-      completedAt: row.completed_at || null,
-      updatedAt: row.updated_at ? String(row.updated_at).slice(0, 10) : '',
-      updates: Array.isArray(row.updates) ? row.updates : []
-    }));
+    return (data || []).map(mapHelpRequestRow);
   },
 
   async fetchActivities() {

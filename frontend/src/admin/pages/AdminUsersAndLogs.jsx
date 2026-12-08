@@ -3,6 +3,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ROLE_LABELS, ROLES, STAFF_PERMISSIONS } from '../../utils/rbac';
 import { validateEmail } from '../../utils/security';
 import { adminService } from '../../services/adminService';
+import { supabaseDataService } from '../../services/supabaseDataService';
 
 function mapAdminUser(user) {
   const role = typeof user.role === 'string' ? user.role : user.role?.name;
@@ -29,16 +30,28 @@ export function AdminUserManagement() {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const loadUsers = async () => {
+    try {
+      const records = await adminService.listUsers();
+      return (records || []).map(mapAdminUser);
+    } catch {
+      if (supabaseDataService.isEnabled()) {
+        const remote = await supabaseDataService.fetchAdminUsers();
+        if (remote) return remote.map(mapAdminUser);
+      }
+      throw new Error('Unable to load platform accounts.');
+    }
+  };
+
   const refreshUsers = async () => {
-    const records = await adminService.listUsers();
-    setUsers((records || []).map(mapAdminUser));
+    setUsers(await loadUsers());
   };
 
   useEffect(() => {
     let active = true;
-    adminService.listUsers()
+    loadUsers()
       .then((records) => {
-        if (active) setUsers((records || []).map(mapAdminUser));
+        if (active) setUsers(records);
       })
       .catch((err) => {
         if (active) setError(err.response?.data?.message || err.message || 'Unable to load platform accounts.');
@@ -109,11 +122,24 @@ export function AdminUserManagement() {
     setError('');
     setMessage('');
     try {
-      const savedUser = await adminService.updateUserAccess(editingUser.id, {
-        role: editingUser.role,
-        permissions: editingUser.permissions || [],
-        active: editingUser.active
-      });
+      let savedUser;
+      try {
+        savedUser = await adminService.updateUserAccess(editingUser.id, {
+          role: editingUser.role,
+          permissions: editingUser.permissions || [],
+          active: editingUser.active
+        });
+      } catch {
+        if (supabaseDataService.isEnabled()) {
+          savedUser = await supabaseDataService.updateAdminUserAccess(editingUser.id, {
+            role: editingUser.role,
+            permissions: editingUser.permissions || [],
+            active: editingUser.active
+          });
+        } else {
+          throw new Error('Unable to update user.');
+        }
+      }
       setUsers((current) => current.map((item) => (
         String(item.id) === String(savedUser.id) ? mapAdminUser(savedUser) : item
       )));
@@ -344,7 +370,17 @@ export function AdminAuditLogs() {
 
   useEffect(() => {
     let active = true;
-    adminService.listAuditLogs()
+    const fetchLogs = async () => {
+      try {
+        return await adminService.listAuditLogs();
+      } catch {
+        if (supabaseDataService.isEnabled()) {
+          return await supabaseDataService.fetchAuditLogs();
+        }
+        throw new Error('Unable to load audit logs.');
+      }
+    };
+    fetchLogs()
       .then((records) => {
         if (active) setAuditLogs((records || []).map((record) => ({
           ...record,

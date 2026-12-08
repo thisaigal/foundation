@@ -827,8 +827,9 @@ CREATE POLICY assistance_select_own_or_staff ON public.assistance_requests
   );
 
 DROP POLICY IF EXISTS assistance_staff_update ON public.assistance_requests;
-CREATE POLICY assistance_staff_update ON public.assistance_requests
-  FOR UPDATE TO authenticated
+DROP POLICY IF EXISTS assistance_staff_manage ON public.assistance_requests;
+CREATE POLICY assistance_staff_manage ON public.assistance_requests
+  FOR ALL TO authenticated
   USING (public.has_staff_permission('ASSISTANCE_INTAKE'))
   WITH CHECK (public.has_staff_permission('ASSISTANCE_INTAKE'));
 
@@ -849,8 +850,9 @@ CREATE POLICY contributions_select_own_or_staff ON public.contributions
   );
 
 DROP POLICY IF EXISTS contributions_staff_update ON public.contributions;
-CREATE POLICY contributions_staff_update ON public.contributions
-  FOR UPDATE TO authenticated
+DROP POLICY IF EXISTS contributions_staff_manage ON public.contributions;
+CREATE POLICY contributions_staff_manage ON public.contributions
+  FOR ALL TO authenticated
   USING (public.has_staff_permission('CONTRIBUTIONS') OR public.current_user_role() = 'DONATION_MANAGER')
   WITH CHECK (public.has_staff_permission('CONTRIBUTIONS') OR public.current_user_role() = 'DONATION_MANAGER');
 
@@ -873,8 +875,8 @@ CREATE POLICY site_settings_public_read ON public.site_settings
 DROP POLICY IF EXISTS site_settings_staff_write ON public.site_settings;
 CREATE POLICY site_settings_staff_write ON public.site_settings
   FOR ALL TO authenticated
-  USING (public.has_staff_permission('CONTENT') OR public.current_user_role() = 'SUPER_ADMIN')
-  WITH CHECK (public.has_staff_permission('CONTENT') OR public.current_user_role() = 'SUPER_ADMIN');
+  USING (public.has_staff_permission('CONTENT') OR public.has_staff_permission('HELP_REQUESTS') OR public.current_user_role() IN ('SUPER_ADMIN', 'CONTENT_ADMIN'))
+  WITH CHECK (public.has_staff_permission('CONTENT') OR public.has_staff_permission('HELP_REQUESTS') OR public.current_user_role() IN ('SUPER_ADMIN', 'CONTENT_ADMIN'));
 
 -- ----------------------------------------------------------------------------
 -- 6. Privacy-Preserving RPC for Anonymous Assistance Request Tracking

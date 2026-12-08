@@ -4,6 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import HelpRequestCard from '../../components/cards/HelpRequestCard';
 import StatusBadge from '../../components/common/StatusBadge';
 import { validateEmail, validatePhone } from '../../utils/security';
+import { supabaseDataService } from '../../services/supabaseDataService';
 
 const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
 const CATEGORIES = [['all', 'All requests'], ['medical', 'Medical'], ['education', 'Education'], ['food', 'Food'], ['family', 'Family support'], ['emergency', 'Emergency'], ['completed', 'Completed']];
@@ -140,8 +141,9 @@ function ContributionForm({ request, onSubmit }) {
   });
   const [sent, setSent] = useState(false);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     setError('');
     if (form.donorName.trim().length < 2) {
@@ -156,15 +158,26 @@ function ContributionForm({ request, onSubmit }) {
       setError('Please enter a valid 10–15 digit phone number so the trust coordinator can verify and contact you.');
       return;
     }
-    onSubmit({
+    const payload = {
       id: `contribution-${Date.now()}`,
       requestId: request.id,
       ...form,
       donorUserId: user?.id || null,
       status: 'PENDING_VERIFICATION',
       createdAt: new Date().toISOString().slice(0, 10)
-    });
-    setSent(true);
+    };
+    setSubmitting(true);
+    try {
+      if (supabaseDataService.isEnabled()) {
+        await supabaseDataService.submitContribution(payload);
+      }
+      onSubmit(payload);
+      setSent(true);
+    } catch (err) {
+      setError(err.message || 'Unable to record your willingness to help right now.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (sent) {
@@ -202,7 +215,7 @@ function ContributionForm({ request, onSubmit }) {
           </div>
         </div>
       </div>
-      <button className="btn btn-ngo-primary mt-3">Submit willingness to help</button>
+      <button className="btn btn-ngo-primary mt-3" disabled={submitting}>{submitting ? 'Submitting...' : 'Submit willingness to help'}</button>
     </form>
   );
 }
@@ -211,6 +224,7 @@ export function RequestAssistance() {
   const { user, submitAssistanceRequest } = useAuth();
   const [submittedRecord, setSubmittedRecord] = useState(null);
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [form, setForm] = useState({
     fullName: user?.fullName || '',
     age: '',
@@ -228,7 +242,7 @@ export function RequestAssistance() {
 
   const update = (key, value) => setForm({ ...form, [key]: value });
 
-  const submit = (e) => {
+  const submit = async (e) => {
     e.preventDefault();
     setError('');
     if (form.fullName.trim().length < 2) {
@@ -247,8 +261,15 @@ export function RequestAssistance() {
       setError('Please fill in all required request details.');
       return;
     }
-    const created = submitAssistanceRequest(form);
-    setSubmittedRecord(created);
+    setSubmitting(true);
+    try {
+      const created = await submitAssistanceRequest(form);
+      setSubmittedRecord(created);
+    } catch (err) {
+      setError(err.message || 'Unable to submit your assistance request right now.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (submittedRecord) {
@@ -341,7 +362,7 @@ export function RequestAssistance() {
             </div>
           </fieldset>
           <div className="privacy-note mt-4">Your information is kept confidential for trust review. You will receive a Reference Number immediately after submitting.</div>
-          <button className="btn btn-ngo-primary btn-lg mt-4">Submit request for review</button>
+          <button className="btn btn-ngo-primary btn-lg mt-4" disabled={submitting}>{submitting ? 'Submitting...' : 'Submit request for review'}</button>
         </form>
       </div>
     </div>
@@ -356,11 +377,18 @@ export function TrackAssistanceRequest() {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
 
-  const handleLookup = (e) => {
+  const handleLookup = async (e) => {
     e.preventDefault();
     setError('');
     setResult(null);
     try {
+      if (supabaseDataService.isEnabled()) {
+        const remote = await supabaseDataService.lookupAssistanceRequest(referenceNumber, verifier);
+        if (remote) {
+          setResult(remote);
+          return;
+        }
+      }
       const verified = verifyAndLookupAssistanceRequest({ referenceNumber, verifier });
       setResult(verified);
     } catch (err) {

@@ -3,7 +3,7 @@ import { authService } from '../services/authService';
 import { donationService } from '../services/donationService';
 import { supabaseDataService } from '../services/supabaseDataService';
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
-import { PROGRAMMES, INSTITUTIONS, CAMPAIGNS, NEWS_ITEMS, IMPACT_STATS, SUCCESS_STORIES, CHILDREN_PHOTOS, BANNER_POSTERS } from '../data/platformData';
+import { PROGRAMMES, INSTITUTIONS, CAMPAIGNS, NEWS_ITEMS, IMPACT_STATS, SUCCESS_STORIES, CHILDREN_PHOTOS, BANNER_POSTERS, URGENT_DONATION_REQUIREMENTS } from '../data/platformData';
 import { HELP_REQUESTS, ACTIVITIES } from '../data/helpData';
 import {
   ROLES,
@@ -33,7 +33,12 @@ const persisted = (key, fallback) => {
   const [value, setValue] = useState(() => {
     try {
       const raw = localStorage.getItem(`ngo_${key}`);
-      return raw ? JSON.parse(raw) : fallback;
+      if (!raw) return fallback;
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(fallback) && fallback.length > 0 && Array.isArray(parsed) && parsed.length === 0) {
+        return fallback;
+      }
+      return parsed;
     } catch {
       return fallback;
     }
@@ -105,6 +110,7 @@ export function AuthProvider({ children }) {
     autoRotate: true
   });
   const [bannerPosters, setBannerPosters] = persisted('bannerPosters', BANNER_POSTERS);
+  const [urgentDonations, setUrgentDonations] = persisted('urgentDonations', URGENT_DONATION_REQUIREMENTS);
 
   const [donations, setDonations] = persisted('donations_v2', SEEDED_DONATIONS);
   const [usedPaymentIds, setUsedPaymentIds] = persisted('used_payment_ids', ['PAY-GW-1001']);
@@ -113,7 +119,7 @@ export function AuthProvider({ children }) {
   const [enquiries, setEnquiries] = useState([]);
   const [subscribers, setSubscribers] = useState([]);
   const [requests, setRequests] = useState(HELP_REQUESTS);
-  const [assistanceRequests, setAssistanceRequests] = useState([]);
+  const [assistanceRequests, setAssistanceRequests] = persisted('assistance_requests', []);
   const [contributions, setContributions] = persisted('contributions', []);
   const [activities, setActivities] = persisted('activities', ACTIVITIES);
 
@@ -187,29 +193,31 @@ export function AuthProvider({ children }) {
         supabaseDataService.fetchPartnerships(),
         supabaseDataService.fetchContactMessages(),
         supabaseDataService.fetchSubscribers(),
-        supabaseDataService.fetchAssistanceRequests()
+        supabaseDataService.fetchAssistanceRequests(),
+        supabaseDataService.fetchContributions()
       ])).then(async (results) => {
         const { data: sessionData } = await supabase.auth.getSession();
         if (!mounted || !sessionData?.session) return;
         const [
           progRes, instRes, campRes, newsRes, impactRes, helpRes, actRes,
           galleryRes, storiesRes, volunteersRes, partnershipsRes, enquiriesRes,
-          subscribersRes, assistanceRes
+          subscribersRes, assistanceRes, contributionsRes
         ] = results;
-        if (progRes.status === 'fulfilled' && progRes.value) setProgrammes(progRes.value);
-        if (instRes.status === 'fulfilled' && instRes.value) setInstitutions(instRes.value);
-        if (campRes.status === 'fulfilled' && campRes.value) setCampaigns(campRes.value);
-        if (newsRes.status === 'fulfilled' && newsRes.value) setNews(newsRes.value);
-        if (impactRes.status === 'fulfilled' && impactRes.value) setImpactStats(impactRes.value);
-        if (helpRes.status === 'fulfilled' && helpRes.value) setRequests(helpRes.value);
-        if (actRes.status === 'fulfilled' && actRes.value) setActivities(actRes.value);
-        if (galleryRes.status === 'fulfilled' && galleryRes.value) setChildrenPhotos(galleryRes.value);
-        if (storiesRes.status === 'fulfilled' && storiesRes.value) setStories(storiesRes.value);
+        if (progRes.status === 'fulfilled' && progRes.value?.length) setProgrammes(progRes.value);
+        if (instRes.status === 'fulfilled' && instRes.value?.length) setInstitutions(instRes.value);
+        if (campRes.status === 'fulfilled' && campRes.value?.length) setCampaigns(campRes.value);
+        if (newsRes.status === 'fulfilled' && newsRes.value?.length) setNews(newsRes.value);
+        if (impactRes.status === 'fulfilled' && impactRes.value?.length) setImpactStats(impactRes.value);
+        if (helpRes.status === 'fulfilled' && helpRes.value?.length) setRequests(helpRes.value);
+        if (actRes.status === 'fulfilled' && actRes.value?.length) setActivities(actRes.value);
+        if (galleryRes.status === 'fulfilled' && galleryRes.value?.length) setChildrenPhotos(galleryRes.value);
+        if (storiesRes.status === 'fulfilled' && storiesRes.value?.length) setStories(storiesRes.value);
         if (volunteersRes.status === 'fulfilled' && volunteersRes.value) setVolunteers(volunteersRes.value);
         if (partnershipsRes.status === 'fulfilled' && partnershipsRes.value) setPartnerships(partnershipsRes.value);
         if (enquiriesRes.status === 'fulfilled' && enquiriesRes.value) setEnquiries(enquiriesRes.value);
         if (subscribersRes.status === 'fulfilled' && subscribersRes.value) setSubscribers(subscribersRes.value);
         if (assistanceRes.status === 'fulfilled' && assistanceRes.value) setAssistanceRequests(assistanceRes.value);
+        if (contributionsRes.status === 'fulfilled' && contributionsRes.value) setContributions(contributionsRes.value);
         results.forEach((result) => {
           if (result.status === 'rejected') console.error('Supabase admin data hydration failed:', result.reason);
         });
@@ -262,24 +270,26 @@ export function AuthProvider({ children }) {
         supabaseDataService.fetchGallery(),
         supabaseDataService.fetchSuccessStories(),
         supabaseDataService.fetchSiteSetting('home_banner'),
-        supabaseDataService.fetchSiteSetting('banner_posters')
+        supabaseDataService.fetchSiteSetting('banner_posters'),
+        supabaseDataService.fetchSiteSetting('urgent_donations')
       ]).then((results) => {
         if (!mounted) return;
         const [
           progRes, instRes, campRes, newsRes, impactRes, helpRes, actRes,
-          galleryRes, storiesRes, bannerRes, postersRes
+          galleryRes, storiesRes, bannerRes, postersRes, urgentRes
         ] = results;
-        if (progRes.status === 'fulfilled' && progRes.value) setProgrammes(progRes.value);
-        if (instRes.status === 'fulfilled' && instRes.value) setInstitutions(instRes.value);
-        if (campRes.status === 'fulfilled' && campRes.value) setCampaigns(campRes.value);
-        if (newsRes.status === 'fulfilled' && newsRes.value) setNews(newsRes.value);
-        if (impactRes.status === 'fulfilled' && impactRes.value) setImpactStats(impactRes.value);
-        if (helpRes.status === 'fulfilled' && helpRes.value) setRequests(helpRes.value);
-        if (actRes.status === 'fulfilled' && actRes.value) setActivities(actRes.value);
-        if (galleryRes.status === 'fulfilled' && galleryRes.value) setChildrenPhotos(galleryRes.value);
-        if (storiesRes.status === 'fulfilled' && storiesRes.value) setStories(storiesRes.value);
+        if (progRes.status === 'fulfilled' && progRes.value?.length) setProgrammes(progRes.value);
+        if (instRes.status === 'fulfilled' && instRes.value?.length) setInstitutions(instRes.value);
+        if (campRes.status === 'fulfilled' && campRes.value?.length) setCampaigns(campRes.value);
+        if (newsRes.status === 'fulfilled' && newsRes.value?.length) setNews(newsRes.value);
+        if (impactRes.status === 'fulfilled' && impactRes.value?.length) setImpactStats(impactRes.value);
+        if (helpRes.status === 'fulfilled' && helpRes.value?.length) setRequests(helpRes.value);
+        if (actRes.status === 'fulfilled' && actRes.value?.length) setActivities(actRes.value);
+        if (galleryRes.status === 'fulfilled' && galleryRes.value?.length) setChildrenPhotos(galleryRes.value);
+        if (storiesRes.status === 'fulfilled' && storiesRes.value?.length) setStories(storiesRes.value);
         if (bannerRes.status === 'fulfilled' && bannerRes.value) setHomeBanner(bannerRes.value);
         if (postersRes.status === 'fulfilled' && Array.isArray(postersRes.value)) setBannerPosters(postersRes.value);
+        if (urgentRes.status === 'fulfilled' && Array.isArray(urgentRes.value)) setUrgentDonations(urgentRes.value);
         results.forEach((result) => {
           if (result.status === 'rejected') console.error('Supabase public content hydration failed:', result.reason);
         });
@@ -761,7 +771,7 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const submitAssistanceRequest = (form) => {
+  const submitAssistanceRequest = async (form) => {
     const referenceNumber = generateReferenceNumber('TC-REQ');
     const verificationCode = generateVerificationCode();
     const record = {
@@ -770,10 +780,14 @@ export function AuthProvider({ children }) {
       verificationCode,
       applicantUserId: user?.role === ROLES.ASSISTANCE_APPLICANT ? user.id : null,
       ...form,
+      amount: Number(form.amount || 0),
       status: 'PENDING_VERIFICATION',
       submittedAt: new Date().toISOString().slice(0, 10),
       updates: [`Application received and assigned reference ${referenceNumber}.`]
     };
+    if (supabaseDataService.isEnabled()) {
+      await supabaseDataService.submitAssistanceRequest(record);
+    }
     setAssistanceRequests((items) => [record, ...items]);
     recordAudit('ASSISTANCE_SUBMITTED', 'AssistanceRequest', `Submitted assistance request ${referenceNumber} (${form.category}).`);
     return record;
@@ -896,6 +910,7 @@ export function AuthProvider({ children }) {
         childrenPhotos, setChildrenPhotos,
         homeBanner, setHomeBanner,
         bannerPosters, setBannerPosters,
+        urgentDonations, setUrgentDonations,
         donations, setDonations,
         createDonationOrder,
         verifyDonationPayment,
