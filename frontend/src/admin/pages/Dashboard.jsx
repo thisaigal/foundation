@@ -44,6 +44,12 @@ const WORKSPACE_CARDS = [
     desc: 'Manage fundraising campaigns, funding goals, featured status, and campaign images.'
   },
   {
+    to: '/admin/activities',
+    permission: 'CONTENT',
+    title: 'Activity Cards',
+    desc: 'Add, edit, change photos, or delete the field activity cards displayed on /activities.'
+  },
+  {
     to: '/admin/donations',
     permission: 'DONATIONS',
     title: 'Donations & Lookup',

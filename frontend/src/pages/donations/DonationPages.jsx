@@ -24,8 +24,8 @@ export function Donate() {
             <div className="card ngo-card p-4">
               <h5 className="fw-bold text-ngo-primary">Donation Transparency</h5>
               <ul className="small text-muted d-grid gap-2 ps-3 mb-0">
-                <li>Every payment is verified by our Spring Boot backend via gateway webhook signature.</li>
-                <li>Official 80G acknowledgement emailed automatically after verification.</li>
+                <li>Every payment is verified by our Spring Boot backend using the Razorpay checkout signature and captured-payment status.</li>
+                <li>A payment confirmation is sent after the donation is verified.</li>
                 <li>Questions? <Link to="/faq">Read Donation FAQ</Link></li>
               </ul>
             </div>
@@ -41,7 +41,7 @@ export function DonationSuccess() {
     <div className="container py-5 text-center">
       <div className="card ngo-card p-5 mx-auto" style={{ maxWidth: '560px' }}>
         <h2 className="fw-bold text-success">Contribution Verified</h2>
-        <p className="text-muted">Thank you! Your contribution has been verified by the server and your 80G receipt has been dispatched via email.</p>
+        <p className="text-muted">Thank you! Your contribution has been verified by the server and recorded.</p>
         <Link to="/" className="btn btn-ngo-primary">Return Home</Link>
       </div>
     </div>
@@ -53,7 +53,7 @@ export function DonationFailure() {
     <div className="container py-5 text-center">
       <div className="card ngo-card p-5 mx-auto" style={{ maxWidth: '560px' }}>
         <h2 className="fw-bold text-danger">Payment Not Completed</h2>
-        <p className="text-muted">No funds were captured. You may retry your contribution or contact our support desk.</p>
+        <p className="text-muted">Your payment was not verified. If your account was charged, contact support with your order reference before retrying.</p>
         <Link to="/donate" className="btn btn-ngo-primary">Try Again</Link>
       </div>
     </div>

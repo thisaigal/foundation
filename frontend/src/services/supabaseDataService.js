@@ -290,6 +290,21 @@ export function mapDonationRow(row) {
   };
 }
 
+export function mapActivityRow(row) {
+  const img = row.image_url || '';
+  return {
+    id: row.id,
+    title: row.title,
+    category: row.category,
+    date: row.activity_date,
+    location: row.location,
+    description: row.description,
+    image: img,
+    imageUrl: img,
+    published: row.published !== false
+  };
+}
+
 export const supabaseDataService = {
   isEnabled: () => isSupabaseConfigured && Boolean(supabase),
 
@@ -1212,16 +1227,123 @@ export const supabaseDataService = {
       .select('*')
       .order('activity_date', { ascending: false });
     if (error) throw error;
-    return (data || []).map((row) => ({
-      id: row.id,
-      title: row.title,
-      category: row.category,
-      date: row.activity_date,
-      location: row.location,
-      description: row.description,
-      image: row.image_url,
-      published: row.published
+    return (data || []).map(mapActivityRow);
+  },
+
+  async createActivity(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for activity management.');
+    const { data, error } = await supabase
+      .from('activities')
+      .insert({
+        id: item.id || `activity-${Date.now()}`,
+        title: item.title,
+        category: item.category || 'Community action',
+        activity_date: item.date || new Date().toISOString().slice(0, 10),
+        location: item.location || 'Villuppuram, Tamil Nadu',
+        description: item.description || '',
+        image_url: item.imageUrl || item.image || null,
+        published: item.published !== false
+      })
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapActivityRow(data);
+  },
+
+  async updateActivity(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for activity management.');
+    const { data, error } = await supabase
+      .from('activities')
+      .update({
+        title: item.title,
+        category: item.category || 'Community action',
+        activity_date: item.date || new Date().toISOString().slice(0, 10),
+        location: item.location || 'Villuppuram, Tamil Nadu',
+        description: item.description || '',
+        image_url: item.imageUrl || item.image || null,
+        published: item.published !== false
+      })
+      .eq('id', item.id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapActivityRow(data);
+  },
+
+  async deleteActivity(id) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for activity management.');
+    const { error } = await supabase.from('activities').delete().eq('id', id);
+    if (error) throw error;
+  },
+
+  async fetchDonations() {
+    if (!this.isEnabled()) return null;
+    const { data, error } = await supabase
+      .from('donations')
+      .select('*, transactions(gateway_order_id, gateway_payment_id, payment_status, verified_at)')
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data || []).map((row) => {
+      const tx = Array.isArray(row.transactions) ? row.transactions[0] : row.transactions;
+      return {
+        ...mapDonationRow(row),
+        gatewayOrderId: tx?.gateway_order_id || '',
+        gatewayPaymentId: tx?.gateway_payment_id || '',
+        verifiedAt: tx?.verified_at || null
+      };
+    });
+  },
+
+  async fetchReportRecords() {
+    if (!this.isEnabled()) return null;
+    const [usersRes, donationsRes] = await Promise.all([
+      supabase
+        .from('users')
+        .select('id, unique_id, full_name, email, phone, active, created_at, role:roles(name)')
+        .order('created_at', { ascending: false }),
+      supabase
+        .from('donations')
+        .select('id, donor_name, donor_email, donor_phone, amount, frequency, purpose, status, created_at, campaign:campaigns(title), programme:programmes(title), transactions(id, gateway_order_id, gateway_payment_id, payment_status, verified_at)')
+        .order('created_at', { ascending: false })
+    ]);
+
+    if (usersRes.error) throw usersRes.error;
+    if (donationsRes.error) throw donationsRes.error;
+
+    const signups = (usersRes.data || []).map((u) => ({
+      id: u.id,
+      memberId: u.unique_id || '',
+      fullName: u.full_name || '',
+      email: u.email || '',
+      phone: u.phone || '',
+      role: u.role?.name || 'DONOR',
+      active: u.active !== false,
+      signedUpAt: u.created_at || null
     }));
+
+    const payments = (donationsRes.data || []).map((d) => {
+      const tx = Array.isArray(d.transactions) ? d.transactions[0] : d.transactions;
+      return {
+        transactionId: tx?.id || `don-${d.id}`,
+        donationId: d.id,
+        donorName: d.donor_name || '',
+        donorEmail: d.donor_email || '',
+        donorPhone: d.donor_phone || '',
+        amount: Number(d.amount || 0),
+        frequency: d.frequency || 'ONE_TIME',
+        donationStatus: d.status || 'PENDING',
+        transactionStatus: tx?.payment_status || d.status || 'PENDING',
+        purpose: d.purpose || '',
+        campaign: d.campaign?.title || '',
+        programme: d.programme?.title || '',
+        gatewayOrderId: tx?.gateway_order_id || '',
+        gatewayPaymentId: tx?.gateway_payment_id || '',
+        createdAt: d.created_at || null,
+        verifiedAt: tx?.verified_at || null
+      };
+    });
+
+    return { signups, payments };
   },
 
   async submitAssistanceRequest(record) {

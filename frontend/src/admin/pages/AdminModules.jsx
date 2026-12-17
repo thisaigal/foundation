@@ -2067,3 +2067,179 @@ export function AdminContributions() {
     </div>
   );
 }
+
+const EMPTY_ACTIVITY = {
+  id: null,
+  title: '',
+  category: 'Community outreach',
+  date: new Date().toISOString().slice(0, 10),
+  location: 'Villuppuram, Tamil Nadu',
+  description: '',
+  imageUrl: '/images/thisaigal/thisaigal_community_outreach2.jpeg',
+  published: true
+};
+
+export function AdminActivities() {
+  const { activities, setActivities } = useAuth();
+  const [form, setForm] = useState({ ...EMPTY_ACTIVITY });
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (!form.title.trim() || !form.description.trim()) {
+      setError('Activity title and description are required.');
+      return;
+    }
+    setError('');
+    setMessage('');
+    setSaving(true);
+    const isNew = !form.id;
+    try {
+      const imageUrl = sanitizeImageUrl(form.imageUrl || form.image, '/images/thisaigal/thisaigal_community_outreach2.jpeg');
+      const payload = {
+        ...form,
+        id: isNew ? `activity-${Date.now()}` : form.id,
+        title: form.title.trim(),
+        category: form.category.trim() || 'Community outreach',
+        date: form.date || new Date().toISOString().slice(0, 10),
+        location: form.location.trim() || 'Villuppuram, Tamil Nadu',
+        description: form.description.trim(),
+        imageUrl,
+        image: imageUrl,
+        published: form.published !== false
+      };
+      const saved = supabaseDataService.isEnabled()
+        ? (isNew ? await supabaseDataService.createActivity(payload) : await supabaseDataService.updateActivity(payload))
+        : payload;
+      setActivities((prev) => (isNew ? [saved, ...prev] : prev.map((a) => (String(a.id) === String(saved.id) ? saved : a))));
+      setForm({ ...EMPTY_ACTIVITY, date: new Date().toISOString().slice(0, 10) });
+      setMessage(isNew ? 'Activity card added and published.' : 'Activity card updated.');
+    } catch (saveError) {
+      setError(saveError.message || 'Could not save this activity card.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const removeActivity = async (item) => {
+    setError('');
+    setMessage('');
+    try {
+      if (supabaseDataService.isEnabled()) {
+        await supabaseDataService.deleteActivity(item.id);
+      }
+      setActivities((prev) => prev.filter((a) => String(a.id) !== String(item.id)));
+      if (form.id && String(form.id) === String(item.id)) {
+        setForm({ ...EMPTY_ACTIVITY, date: new Date().toISOString().slice(0, 10) });
+      }
+      setMessage('Activity card deleted.');
+    } catch (delError) {
+      setError(delError.message || 'Could not delete this activity card.');
+    }
+  };
+
+  return (
+    <div>
+      <SectionHeader
+        eyebrow="Website & Media · /activities"
+        title="Activity Cards Management"
+        description="Add, edit, change photos, or delete field activity cards shown on the public Our Activities page."
+      />
+      {message && <div className="alert alert-success py-2">{message}</div>}
+      {error && <div className="alert alert-danger py-2">{error}</div>}
+      <form className="card ngo-card p-4 mb-4" onSubmit={handleSubmit}>
+        <div className="d-flex justify-content-between align-items-center mb-3">
+          <h5 className="fw-bold text-ngo-primary mb-0">{form.id ? `Edit Activity: ${form.title}` : 'Add New Activity Card'}</h5>
+          {form.id && (
+            <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setForm({ ...EMPTY_ACTIVITY, date: new Date().toISOString().slice(0, 10) })}>
+              Cancel Edit
+            </button>
+          )}
+        </div>
+        <div className="row g-3">
+          <div className="col-md-7">
+            <div className="row g-2">
+              <div className="col-12">
+                <label className="form-label small fw-semibold w-100">
+                  Activity Title *
+                  <input className="form-control mt-1" required value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} placeholder="e.g. Community medical assistance camp" />
+                </label>
+              </div>
+              <div className="col-md-5">
+                <label className="form-label small fw-semibold w-100">
+                  Category
+                  <input className="form-control mt-1" value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })} placeholder="Medical assistance" />
+                </label>
+              </div>
+              <div className="col-md-3">
+                <label className="form-label small fw-semibold w-100">
+                  Date
+                  <input type="date" className="form-control mt-1" value={form.date || ''} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+                </label>
+              </div>
+              <div className="col-md-4">
+                <label className="form-label small fw-semibold w-100">
+                  Location
+                  <input className="form-control mt-1" value={form.location} onChange={(e) => setForm({ ...form, location: e.target.value })} />
+                </label>
+              </div>
+              <div className="col-12">
+                <label className="form-label small fw-semibold w-100">
+                  Description *
+                  <textarea rows="3" className="form-control mt-1" required value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} />
+                </label>
+              </div>
+            </div>
+          </div>
+          <div className="col-md-5">
+            <ImageInput
+              label="Activity Card Image"
+              value={form.imageUrl || form.image || ''}
+              onChange={(url) => setForm({ ...form, imageUrl: url, image: url })}
+              onError={setError}
+              previewHeight={140}
+            />
+            <div className="form-check my-2">
+              <input id="activityPubCheck" type="checkbox" className="form-check-input" checked={form.published !== false} onChange={(e) => setForm({ ...form, published: e.target.checked })} />
+              <label htmlFor="activityPubCheck" className="form-check-label small fw-semibold">Published on /activities</label>
+            </div>
+            <button className="btn btn-ngo-primary w-100" disabled={saving}>
+              {form.id ? 'Save Activity Changes' : '+ Add Activity Card'}
+            </button>
+          </div>
+        </div>
+      </form>
+      <DataTable
+        columns={[
+          {
+            key: 'image',
+            header: 'Image',
+            render: (r) => <img src={sanitizeImageUrl(r.imageUrl || r.image, '/images/thisaigal/thisaigal_community_outreach2.jpeg')} alt={r.title} style={{ width: 64, height: 42, objectFit: 'cover', borderRadius: 6 }} />
+          },
+          { key: 'title', header: 'Activity', render: (r) => <div><div className="fw-semibold">{r.title}</div><div className="small text-muted">{r.description}</div></div> },
+          { key: 'category', header: 'Category' },
+          { key: 'date', header: 'Date & Location', render: (r) => <div><div>{r.date || '—'}</div><div className="small text-muted">{r.location || '—'}</div></div> },
+          {
+            key: 'actions',
+            header: 'Actions',
+            render: (r) => (
+              <div className="d-flex gap-1">
+                <button
+                  type="button"
+                  className="btn btn-outline-primary btn-sm"
+                  onClick={() => setForm({ ...EMPTY_ACTIVITY, ...r, imageUrl: r.imageUrl || r.image || '/images/thisaigal/thisaigal_community_outreach2.jpeg' })}
+                >
+                  Edit
+                </button>
+                <button type="button" className="btn btn-outline-danger btn-sm" onClick={() => removeActivity(r)}>Delete</button>
+              </div>
+            )
+          }
+        ]}
+        rows={activities}
+      />
+    </div>
+  );
+}

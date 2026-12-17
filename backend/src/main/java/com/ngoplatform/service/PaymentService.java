@@ -1,6 +1,7 @@
 package com.ngoplatform.service;
 
 import com.ngoplatform.dto.PaymentVerifyRequest;
+import com.ngoplatform.dto.PaymentOrderResponse;
 import com.ngoplatform.entity.Campaign;
 import com.ngoplatform.entity.Donation;
 import com.ngoplatform.entity.Transaction;
@@ -18,7 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.HexFormat;
-import java.util.UUID;
+import java.math.RoundingMode;
 
 @Service
 public class PaymentService {
@@ -28,24 +29,29 @@ public class PaymentService {
     private final CampaignRepository campaignRepo;
     private final EmailService emailService;
     private final AdminService adminService;
+    private final RazorpayGateway razorpayGateway;
 
-    @Value("${app.payment.webhook-secret}")
-    private String webhookSecret;
+    @Value("${app.payment.razorpay-key-secret}")
+    private String razorpayKeySecret;
+
+    @Value("${app.payment.razorpay-webhook-secret:}")
+    private String razorpayWebhookSecret;
 
     public PaymentService(TransactionRepository transactionRepo,
                           DonationRepository donationRepo,
                           CampaignRepository campaignRepo,
                           EmailService emailService,
-                          AdminService adminService) {
+                          AdminService adminService,
+                          RazorpayGateway razorpayGateway) {
         this.transactionRepo = transactionRepo;
         this.donationRepo = donationRepo;
         this.campaignRepo = campaignRepo;
         this.emailService = emailService;
         this.adminService = adminService;
+        this.razorpayGateway = razorpayGateway;
     }
 
-    @Transactional
-    public Transaction createOrder(Long donationId) {
+    public PaymentOrderResponse createOrder(Long donationId) {
         if (donationId == null || donationId <= 0) {
             throw new IllegalArgumentException("Valid donationId is required");
         }
@@ -55,21 +61,49 @@ public class PaymentService {
         if ("SUCCESS".equals(donation.getStatus())) {
             throw new IllegalArgumentException("Donation has already been paid and verified");
         }
+        if (!"ONE_TIME".equals(donation.getFrequency())) {
+            throw new IllegalArgumentException("Only one-time donations are currently supported.");
+        }
+
+        long amountPaise;
+        try {
+            amountPaise = donation.getAmount()
+                    .movePointRight(2)
+                    .setScale(0, RoundingMode.UNNECESSARY)
+                    .longValueExact();
+        } catch (ArithmeticException ex) {
+            throw new IllegalArgumentException("Donation amount must be a valid INR amount.", ex);
+        }
 
         var existingTx = transactionRepo.findByDonationId(donationId);
+        Transaction tx;
         if (existingTx.isPresent()) {
-            Transaction tx = existingTx.get();
+            tx = existingTx.get();
             if ("VERIFIED".equals(tx.getPaymentStatus())) {
                 throw new IllegalArgumentException("Donation order has already been verified");
             }
-            return tx;
+            if (tx.getGatewayOrderId() != null && tx.getGatewayOrderId().startsWith("order_")) {
+                return toPaymentOrderResponse(donation, tx, amountPaise);
+            }
+        } else {
+            tx = new Transaction();
+            tx.setDonation(donation);
         }
 
-        Transaction tx = new Transaction();
-        tx.setDonation(donation);
-        tx.setGatewayOrderId("ORD-" + UUID.randomUUID().toString().substring(0, 12).toUpperCase());
+        RazorpayGateway.RazorpayOrder gatewayOrder = razorpayGateway.createOrder(
+                amountPaise,
+                "donation-" + donationId,
+                donationId
+        );
+        if (gatewayOrder == null || gatewayOrder.id() == null || !gatewayOrder.id().startsWith("order_")
+                || !Long.valueOf(amountPaise).equals(gatewayOrder.amount())
+                || !"INR".equals(gatewayOrder.currency())) {
+            throw new IllegalStateException("Razorpay returned an invalid order response.");
+        }
+
+        tx.setGatewayOrderId(gatewayOrder.id());
         tx.setPaymentStatus("CREATED");
-        return transactionRepo.save(tx);
+        return toPaymentOrderResponse(donation, transactionRepo.save(tx), amountPaise);
     }
 
     @Transactional
@@ -89,9 +123,29 @@ public class PaymentService {
             throw new IllegalArgumentException("Donation order has already been verified");
         }
 
-        String expectedSig = hmacSha256(req.gatewayOrderId() + "|" + req.gatewayPaymentId(), webhookSecret);
+        String secret = razorpayKeySecret == null ? "" : razorpayKeySecret.trim();
+        String expectedSig = hmacSha256(req.gatewayOrderId() + "|" + req.gatewayPaymentId(), secret);
         if (!constantTimeEquals(expectedSig, req.signature())) {
             throw new IllegalArgumentException("Invalid payment signature");
+        }
+
+        RazorpayGateway.RazorpayPayment gatewayPayment = razorpayGateway.fetchPayment(req.gatewayPaymentId());
+        long expectedAmountPaise = tx.getDonation().getAmount()
+                .movePointRight(2)
+                .setScale(0, RoundingMode.UNNECESSARY)
+                .longValueExact();
+        if (gatewayPayment == null
+                || !req.gatewayPaymentId().equals(gatewayPayment.id())
+                || !req.gatewayOrderId().equals(gatewayPayment.orderId())
+                || !Long.valueOf(expectedAmountPaise).equals(gatewayPayment.amount())
+                || !"INR".equals(gatewayPayment.currency())) {
+            throw new IllegalArgumentException("Razorpay payment is not captured for this donation.");
+        }
+        if ("authorized".equals(gatewayPayment.status())) {
+            gatewayPayment = razorpayGateway.capturePayment(req.gatewayPaymentId(), expectedAmountPaise);
+        }
+        if (gatewayPayment == null || !"captured".equals(gatewayPayment.status())) {
+            throw new IllegalArgumentException("Razorpay payment is not captured for this donation.");
         }
 
         tx.setGatewayPaymentId(req.gatewayPaymentId());
@@ -125,11 +179,25 @@ public class PaymentService {
     }
 
     public boolean verifyWebhookSignature(String payload, String providedSignature) {
-        if (providedSignature == null || providedSignature.isBlank() || payload == null) {
+        if (razorpayWebhookSecret == null || razorpayWebhookSecret.isBlank()
+                || providedSignature == null || providedSignature.isBlank() || payload == null) {
             return false;
         }
-        String expected = hmacSha256(payload, webhookSecret);
+        String expected = hmacSha256(payload, razorpayWebhookSecret);
         return constantTimeEquals(expected, providedSignature.trim());
+    }
+
+    private PaymentOrderResponse toPaymentOrderResponse(Donation donation, Transaction tx, long amountPaise) {
+        return new PaymentOrderResponse(
+                donation.getId(),
+                tx.getGatewayOrderId(),
+                razorpayGateway.getKeyId(),
+                amountPaise,
+                "INR",
+                donation.getDonorName(),
+                donation.getDonorEmail(),
+                donation.getDonorPhone()
+        );
     }
 
     private boolean constantTimeEquals(String a, String b) {

@@ -34,6 +34,7 @@ import com.ngoplatform.service.DonationService;
 import com.ngoplatform.service.EmailService;
 import com.ngoplatform.service.InstitutionService;
 import com.ngoplatform.service.PaymentService;
+import com.ngoplatform.service.RazorpayGateway;
 import com.ngoplatform.service.ProgrammeService;
 import com.ngoplatform.service.VolunteerService;
 import io.jsonwebtoken.Jwts;
@@ -81,6 +82,7 @@ class SecurityHardeningTests {
     @Mock private CampaignRepository campaignRepo;
     @Mock private EmailService emailService;
     @Mock private AdminService adminService;
+    @Mock private RazorpayGateway razorpayGateway;
     @Mock private UserRepository userRepository;
     @Mock private RoleRepository roleRepository;
 
@@ -191,9 +193,10 @@ class SecurityHardeningTests {
     @Test
     void paymentServicePreventsIdorMismatchAndDuplicatesAndUsesAtomicIncrement() throws Exception {
         PaymentService paymentService = new PaymentService(
-                transactionRepo, donationRepo, campaignRepo, emailService, adminService);
-        String webhookSecret = "prod_strong_webhook_secret_at_least_24_chars";
-        ReflectionTestUtils.setField(paymentService, "webhookSecret", webhookSecret);
+                transactionRepo, donationRepo, campaignRepo, emailService, adminService, razorpayGateway);
+        String razorpayKeySecret = "prod_razorpay_key_secret_at_least_24_chars";
+        ReflectionTestUtils.setField(paymentService, "razorpayKeySecret", razorpayKeySecret);
+        when(razorpayGateway.getKeyId()).thenReturn("rzp_test_id");
 
         Campaign campaign = new Campaign();
         campaign.setId(10L);
@@ -209,35 +212,83 @@ class SecurityHardeningTests {
         Transaction tx = new Transaction();
         tx.setId(100L);
         tx.setDonation(donation);
-        tx.setGatewayOrderId("ORD-TEST-123");
+        tx.setGatewayOrderId("order_test123");
         tx.setPaymentStatus("CREATED");
 
         // Idempotent createOrder returns existing CREATED transaction
         when(donationRepo.findById(1L)).thenReturn(Optional.of(donation));
         when(transactionRepo.findByDonationId(1L)).thenReturn(Optional.of(tx));
-        Transaction reused = paymentService.createOrder(1L);
-        assertEquals("ORD-TEST-123", reused.getGatewayOrderId());
+        var reused = paymentService.createOrder(1L);
+        assertEquals("order_test123", reused.gatewayOrderId());
+        assertEquals(150000L, reused.amount());
+        assertEquals("rzp_test_id", reused.keyId());
+        verify(razorpayGateway, never()).createOrder(anyLong(), anyString(), anyLong());
         verify(transactionRepo, never()).save(any());
 
         // Mismatched donationId vs gatewayOrderId is rejected
         when(transactionRepo.existsByGatewayPaymentId("PAY-1")).thenReturn(false);
-        when(transactionRepo.findByGatewayOrderId("ORD-TEST-123")).thenReturn(Optional.of(tx));
+        when(transactionRepo.findByGatewayOrderId("order_test123")).thenReturn(Optional.of(tx));
         assertThrows(IllegalArgumentException.class, () -> paymentService.verifyPayment(
-                new PaymentVerifyRequest(999L, "ORD-TEST-123", "PAY-1", "bad-sig")));
+                new PaymentVerifyRequest(999L, "order_test123", "PAY-1", "bad-sig")));
 
-        // Valid signature succeeds and increments campaign atomically
+        // A valid signature is not enough until Razorpay confirms the payment was captured.
         Mac mac = Mac.getInstance("HmacSHA256");
-        mac.init(new SecretKeySpec(webhookSecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
+        mac.init(new SecretKeySpec(razorpayKeySecret.getBytes(StandardCharsets.UTF_8), "HmacSHA256"));
         String validSig = HexFormat.of().formatHex(
-                mac.doFinal("ORD-TEST-123|PAY-1".getBytes(StandardCharsets.UTF_8)));
-
+                mac.doFinal("order_test123|PAY-1".getBytes(StandardCharsets.UTF_8)));
+        when(razorpayGateway.fetchPayment("PAY-1")).thenReturn(
+                new RazorpayGateway.RazorpayPayment("PAY-1", "order_test123", 150000L, "INR", "authorized"));
+        when(razorpayGateway.capturePayment("PAY-1", 150000L)).thenReturn(
+                new RazorpayGateway.RazorpayPayment("PAY-1", "order_test123", 150000L, "INR", "captured"));
         when(transactionRepo.save(any(Transaction.class))).thenAnswer(inv -> inv.getArgument(0));
         Transaction verified = paymentService.verifyPayment(
-                new PaymentVerifyRequest(1L, "ORD-TEST-123", "PAY-1", validSig));
-
+                new PaymentVerifyRequest(1L, "order_test123", "PAY-1", validSig));
         assertEquals("VERIFIED", verified.getPaymentStatus());
         assertEquals("SUCCESS", donation.getStatus());
+        verify(razorpayGateway).capturePayment("PAY-1", 150000L);
         verify(campaignRepo).incrementRaisedAmount(10L, new BigDecimal("1500.00"));
+    }
+
+    @Test
+    void paymentServiceCreatesRazorpayOrderInPaise() {
+        PaymentService paymentService = new PaymentService(
+                transactionRepo, donationRepo, campaignRepo, emailService, adminService, razorpayGateway);
+        ReflectionTestUtils.setField(paymentService, "razorpayKeySecret", "test_razorpay_secret_long_enough_123");
+        when(razorpayGateway.getKeyId()).thenReturn("rzp_test_id");
+
+        Donation donation = new Donation();
+        donation.setId(2L);
+        donation.setDonorName("Ananya");
+        donation.setDonorEmail("ananya@example.org");
+        donation.setDonorPhone("9876543210");
+        donation.setAmount(new BigDecimal("12.34"));
+        when(donationRepo.findById(2L)).thenReturn(Optional.of(donation));
+        when(transactionRepo.findByDonationId(2L)).thenReturn(Optional.empty());
+        when(razorpayGateway.createOrder(1234L, "donation-2", 2L)).thenReturn(
+                new RazorpayGateway.RazorpayOrder("order_test234", 1234L, "INR"));
+        when(transactionRepo.save(any(Transaction.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var order = paymentService.createOrder(2L);
+
+        assertEquals("order_test234", order.gatewayOrderId());
+        assertEquals(1234L, order.amount());
+        assertEquals("INR", order.currency());
+        assertEquals("rzp_test_id", order.keyId());
+        verify(razorpayGateway).createOrder(1234L, "donation-2", 2L);
+    }
+
+    @Test
+    void paymentServiceRejectsMonthlyDonationsUntilSubscriptionsAreConfigured() {
+        PaymentService paymentService = new PaymentService(
+                transactionRepo, donationRepo, campaignRepo, emailService, adminService, razorpayGateway);
+        Donation donation = new Donation();
+        donation.setId(3L);
+        donation.setAmount(new BigDecimal("25.00"));
+        donation.setFrequency("MONTHLY");
+        when(donationRepo.findById(3L)).thenReturn(Optional.of(donation));
+
+        assertThrows(IllegalArgumentException.class, () -> paymentService.createOrder(3L));
+        verifyNoInteractions(razorpayGateway);
     }
 
     @Test
@@ -268,7 +319,8 @@ class SecurityHardeningTests {
         SecurityStartupValidator validator = new SecurityStartupValidator(prodEnv);
         ReflectionTestUtils.setField(validator, "jwtSecret",
                 "bmdvLXBsYXRmb3JtLWRldi1zZWNyZXQta2V5LXNob3VsZC1iZS1yZXBsYWNlZC1pbi1wcm9kLTI1Ng==");
-        ReflectionTestUtils.setField(validator, "webhookSecret", "dev_webhook_secret");
+        ReflectionTestUtils.setField(validator, "razorpayKeySecret", "dev_razorpay_secret");
+        ReflectionTestUtils.setField(validator, "razorpayKeyId", "");
         ReflectionTestUtils.setField(validator, "allowedOrigins", "https://example.org");
 
         assertThrows(IllegalStateException.class, validator::validate);
@@ -276,7 +328,8 @@ class SecurityHardeningTests {
         String strongJwt = Base64.getEncoder().encodeToString(
                 "0123456789abcdef0123456789abcdef0123456789abcdef".getBytes(StandardCharsets.UTF_8));
         ReflectionTestUtils.setField(validator, "jwtSecret", strongJwt);
-        ReflectionTestUtils.setField(validator, "webhookSecret", "prod_webhook_secret_very_strong_key_123");
+        ReflectionTestUtils.setField(validator, "razorpayKeySecret", "prod_razorpay_key_secret_very_strong_123");
+        ReflectionTestUtils.setField(validator, "razorpayKeyId", "rzp_live_public_id");
         assertDoesNotThrow(validator::validate);
     }
 

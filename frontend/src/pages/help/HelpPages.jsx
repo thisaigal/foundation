@@ -3,7 +3,7 @@ import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import HelpRequestCard from '../../components/cards/HelpRequestCard';
 import StatusBadge from '../../components/common/StatusBadge';
-import { validateEmail, validatePhone } from '../../utils/security';
+import { sanitizeImageUrl, validateEmail, validatePhone } from '../../utils/security';
 import { supabaseDataService } from '../../services/supabaseDataService';
 
 const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
@@ -461,6 +461,7 @@ export function TrackAssistanceRequest() {
 
 export function Activities() {
   const { activities } = useAuth();
+  const visibleActivities = (activities || []).filter((activity) => activity.published !== false);
   return (
     <div>
       <div className="page-hero bg-ngo-primary text-white">
@@ -472,10 +473,13 @@ export function Activities() {
       </div>
       <div className="container py-5">
         <div className="row g-4">
-          {activities.map((activity) => (
+          {visibleActivities.map((activity) => (
             <div className="col-md-6 col-lg-4" key={activity.id}>
               <article className="card ngo-card activity-card h-100 overflow-hidden">
-                <img src={activity.image} alt={activity.title} />
+                <img
+                  src={sanitizeImageUrl(activity.imageUrl || activity.image, '/images/thisaigal/thisaigal_community_outreach2.jpeg')}
+                  alt={activity.title}
+                />
                 <div className="card-body">
                   <span className="section-eyebrow">{activity.category}</span>
                   <h2 className="h5 fw-bold mt-2">{activity.title}</h2>

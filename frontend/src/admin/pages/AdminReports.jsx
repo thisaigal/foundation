@@ -1,8 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import { adminService } from '../../services/adminService';
+import { supabaseDataService } from '../../services/supabaseDataService';
 import { downloadAdminReportWorkbook } from '../../utils/adminReportWorkbook';
 
-const formatDate = (value) => value ? new Date(value).toLocaleString() : '—';
+const formatDate = (value) => (value ? new Date(value).toLocaleString() : '—');
 const formatAmount = (value) => `₹${Number(value || 0).toLocaleString('en-IN', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2
@@ -10,20 +11,47 @@ const formatAmount = (value) => `₹${Number(value || 0).toLocaleString('en-IN',
 
 export default function AdminReports() {
   const [report, setReport] = useState({ signups: [], payments: [] });
+  const [source, setSource] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let active = true;
-    adminService.getReportRecords()
-      .then((data) => {
-        if (active) {
+
+    const loadReport = async () => {
+      const hasBackendUrl = Boolean((import.meta.env.VITE_API_BASE_URL || '').trim()) || import.meta.env.DEV;
+      if (hasBackendUrl) {
+        try {
+          const data = await adminService.getReportRecords();
+          if (active) {
+            setReport({
+              signups: Array.isArray(data.signups) ? data.signups : [],
+              payments: Array.isArray(data.payments) ? data.payments : []
+            });
+            setSource('backend');
+            return;
+          }
+        } catch {
+          // Fall back to direct Supabase queries when Spring Boot API is not configured or offline
+        }
+      }
+
+      if (supabaseDataService.isEnabled()) {
+        const data = await supabaseDataService.fetchReportRecords();
+        if (active && data) {
           setReport({
             signups: Array.isArray(data.signups) ? data.signups : [],
             payments: Array.isArray(data.payments) ? data.payments : []
           });
+          setSource('supabase');
+          return;
         }
-      })
+      }
+
+      throw new Error('Unable to load report records from either Backend API or Supabase.');
+    };
+
+    loadReport()
       .catch((err) => {
         if (active) {
           setError(err.response?.data?.message || err.message || 'Unable to load admin reports.');
@@ -32,6 +60,7 @@ export default function AdminReports() {
       .finally(() => {
         if (active) setLoading(false);
       });
+
     return () => {
       active = false;
     };
@@ -48,7 +77,8 @@ export default function AdminReports() {
           <span className="admin-eyebrow">Super Admin · Private records</span>
           <h2 className="fw-bold text-ngo-primary mb-1">Signups &amp; Payments</h2>
           <p className="text-muted mb-0">
-            Registration and transaction records stored in the platform database.
+            Registration and transaction records stored in the platform database
+            {source === 'supabase' ? ' (connected via Supabase)' : source === 'backend' ? ' (connected via Backend API)' : ''}.
           </p>
         </div>
         <button
@@ -63,7 +93,6 @@ export default function AdminReports() {
 
       <div className="alert alert-info py-2 small">
         The workbook contains personal contact details. Store and share it securely.
-        Payment provider/method is not currently recorded by the platform.
       </div>
       {error && <div className="alert alert-danger" role="alert">{error}</div>}
       {loading && <div className="text-muted py-3">Loading report records…</div>}

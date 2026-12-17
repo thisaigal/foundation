@@ -2,9 +2,40 @@ import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { ROLES } from '../../utils/rbac';
-import { generateRandomHex, validateEmail, validatePhone } from '../../utils/security';
+import { validateEmail, validatePhone } from '../../utils/security';
 
 const PRESET_AMOUNTS = [500, 1000, 2500, 5000, 10000];
+const RAZORPAY_SCRIPT_ID = 'razorpay-checkout-script';
+
+function loadRazorpayCheckout() {
+  if (window.Razorpay) return Promise.resolve(window.Razorpay);
+
+  return new Promise((resolve, reject) => {
+    let script = document.getElementById(RAZORPAY_SCRIPT_ID);
+    const handleLoad = () => {
+      if (window.Razorpay) {
+        resolve(window.Razorpay);
+      } else {
+        reject(new Error('Razorpay Checkout could not be loaded. Please try again.'));
+      }
+    };
+    const handleError = () => {
+      script?.remove();
+      reject(new Error('Razorpay Checkout could not be loaded. Check your connection and try again.'));
+    };
+
+    if (!script) {
+      script = document.createElement('script');
+      script.id = RAZORPAY_SCRIPT_ID;
+      script.src = 'https://checkout.razorpay.com/v1/checkout.js';
+      script.async = true;
+    }
+
+    script.addEventListener('load', handleLoad, { once: true });
+    script.addEventListener('error', handleError, { once: true });
+    if (!script.isConnected) document.body.appendChild(script);
+  });
+}
 
 export default function DonationForm({ preselectedProgrammeId = '', preselectedCampaignId = '' }) {
   const { user, programmes, campaigns, loginWithBackend, createDonationOrder, verifyDonationPayment } = useAuth();
@@ -31,6 +62,8 @@ export default function DonationForm({ preselectedProgrammeId = '', preselectedC
   const [loading, setLoading] = useState(false);
   const [pendingOrder, setPendingOrder] = useState(null);
   const [verifiedReceipt, setVerifiedReceipt] = useState(null);
+  const [checkoutReady, setCheckoutReady] = useState(Boolean(window.Razorpay));
+  const [checkoutError, setCheckoutError] = useState('');
 
   useEffect(() => {
     if (isDonorLoggedIn) {
@@ -43,6 +76,24 @@ export default function DonationForm({ preselectedProgrammeId = '', preselectedC
       }));
     }
   }, [isDonorLoggedIn, user]);
+
+  useEffect(() => {
+    let active = true;
+    loadRazorpayCheckout()
+      .then(() => {
+        if (active) {
+          setCheckoutReady(true);
+          setCheckoutError('');
+        }
+      })
+      .catch((err) => {
+        if (active) setCheckoutError(err.message);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleInlineLogin = async (e) => {
     e.preventDefault();
@@ -84,7 +135,7 @@ export default function DonationForm({ preselectedProgrammeId = '', preselectedC
       setStatus({ type: 'danger', message: 'Please enter a valid 10–15 digit phone number. The foundation requires donor contact details.' });
       return;
     }
-    if (Number(form.amount) < 1) {
+    if (!Number.isFinite(Number(form.amount)) || Number(form.amount) < 1) {
       setStatus({ type: 'danger', message: 'Please enter a valid donation amount (minimum ₹1).' });
       return;
     }
@@ -96,7 +147,7 @@ export default function DonationForm({ preselectedProgrammeId = '', preselectedC
       setVerifiedReceipt(null);
       setStatus({
         type: 'info',
-        message: `Order ${record.gatewayOrderId} created with status PENDING. Confirm via the payment gateway below to verify and issue your 80G receipt.`
+        message: `Razorpay order ${record.gatewayOrderId} is ready. Complete checkout to record your donation.`
       });
     } catch (err) {
       setStatus({ type: 'danger', message: err.message || 'Could not initiate donation order.' });
@@ -110,22 +161,67 @@ export default function DonationForm({ preselectedProgrammeId = '', preselectedC
     setLoading(true);
     setStatus({ type: '', message: '' });
     try {
-      const paymentId = pendingOrder.lastGatewayPaymentId || `PAY-GW-${generateRandomHex(4).toUpperCase()}`;
-      const verified = await verifyDonationPayment({
-        donationId: pendingOrder.id,
-        gatewayOrderId: pendingOrder.gatewayOrderId,
-        gatewayPaymentId: paymentId,
-        signature: pendingOrder.gatewayToken || ''
+      if (!pendingOrder.gatewayKeyId || !pendingOrder.gatewayAmount || !pendingOrder.gatewayOrderId) {
+        throw new Error('Secure payment is not configured for this order. Please contact support.');
+      }
+      const Razorpay = await loadRazorpayCheckout();
+      const checkout = new Razorpay({
+        key: pendingOrder.gatewayKeyId,
+        amount: pendingOrder.gatewayAmount,
+        currency: pendingOrder.gatewayCurrency,
+        order_id: pendingOrder.gatewayOrderId,
+        name: 'The AIGAL Foundation',
+        description: `One-time donation of ₹${Number(pendingOrder.amount).toLocaleString('en-IN')}`,
+        prefill: {
+          name: pendingOrder.donorName,
+          email: pendingOrder.donorEmail,
+          contact: pendingOrder.donorPhone
+        },
+        notes: { donation_id: String(pendingOrder.id) },
+        theme: { color: '#087f8c' },
+        modal: {
+          ondismiss: () => {
+            setLoading(false);
+            setStatus({ type: 'info', message: 'Checkout closed. Your donation remains pending; you can safely retry payment.' });
+          }
+        },
+        handler: async (response) => {
+          setLoading(true);
+          setStatus({ type: 'info', message: 'Payment received. Verifying securely with the server…' });
+          try {
+            const verified = await verifyDonationPayment({
+              donationId: pendingOrder.id,
+              gatewayOrderId: response.razorpay_order_id,
+              gatewayPaymentId: response.razorpay_payment_id,
+              signature: response.razorpay_signature
+            });
+            setVerifiedReceipt(verified);
+            setPendingOrder(null);
+            setStatus({
+              type: 'success',
+              message: `Payment verified (${verified.gatewayPaymentId}). Your donation has been recorded.`
+            });
+          } catch (err) {
+            setStatus({
+              type: 'danger',
+              message: err.message || 'Payment was not verified. Your donation remains pending; contact support before retrying.'
+            });
+          } finally {
+            setLoading(false);
+          }
+        }
       });
-      setVerifiedReceipt(verified);
-      setPendingOrder(null);
-      setStatus({
-        type: 'success',
-        message: `Payment verified by gateway (${verified.gatewayPaymentId}). Official 80G receipt ${verified.receiptNumber} issued.`
+      checkout.on('payment.failed', (event) => {
+        setLoading(false);
+        setStatus({
+          type: 'danger',
+          message: event?.error?.description || 'Payment could not be completed. Your donation remains pending.'
+        });
       });
+      checkout.open();
+      setLoading(false);
     } catch (err) {
       setStatus({ type: 'danger', message: err.message || 'Gateway verification failed.' });
-    } finally {
       setLoading(false);
     }
   };
@@ -138,13 +234,12 @@ export default function DonationForm({ preselectedProgrammeId = '', preselectedC
             <span className="section-eyebrow">Gateway Verified Contribution</span>
             <h3 className="fw-bold text-success mb-1">Thank You for Your Donation</h3>
           </div>
-          <span className="badge bg-success">SUCCESS · 80G ELIGIBLE</span>
+          <span className="badge bg-success">PAYMENT VERIFIED</span>
         </div>
         <div className="p-3 bg-light rounded border mb-4 small d-grid gap-1">
           <div><strong>Unique Donor ID:</strong> <code className="fs-6">{verifiedReceipt.donorUniqueId || '—'}</code> <span className="text-muted">(save this ID for payment or receipt queries)</span></div>
-          <div><strong>Receipt Number:</strong> {verifiedReceipt.receiptNumber}</div>
           <div><strong>Donation Reference:</strong> {verifiedReceipt.id}</div>
-          <div><strong>Gateway Payment ID:</strong> {verifiedReceipt.gatewayPaymentId}</div>
+          <div><strong>Razorpay Payment ID:</strong> {verifiedReceipt.gatewayPaymentId}</div>
           <div><strong>Donor Contact Recorded:</strong> {verifiedReceipt.donorName} · {verifiedReceipt.donorPhone}</div>
           <div><strong>Amount:</strong> ₹{Number(verifiedReceipt.amount).toLocaleString('en-IN')} ({verifiedReceipt.frequency === 'MONTHLY' ? 'Monthly' : 'One-Time'})</div>
           <div><strong>Public Supporter Display:</strong> {verifiedReceipt.anonymousPublic ? 'Anonymous Supporter' : verifiedReceipt.donorName}</div>
@@ -240,15 +335,20 @@ export default function DonationForm({ preselectedProgrammeId = '', preselectedC
         </div>
       )}
 
-      {status.message && <div className={`alert alert-${status.type} small`} role="alert">{status.message}</div>}
+      {status.message && <div className={`alert alert-${status.type} small`} role="alert" aria-live="polite">{status.message}</div>}
 
       {pendingOrder ? (
         <div className="p-4 rounded-3 border bg-light">
-          <span className="section-eyebrow">Step 2 · Payment Gateway Verification</span>
+          <span className="section-eyebrow">Step 2 · Secure Razorpay Checkout</span>
           <h5 className="fw-bold text-ngo-primary mt-1 mb-2">Order {pendingOrder.gatewayOrderId} — Pending Verification</h5>
           <p className="small text-muted mb-3">
-            Donations are never marked successful on form submission alone. Confirm payment through the trusted gateway to verify signature, prevent duplicates, and issue your 80G receipt.
+            Complete your one-time payment in Razorpay Checkout. The donation is recorded only after the server verifies the captured payment.
           </p>
+          {checkoutError && (
+            <div className="alert alert-warning small" role="alert">
+              {checkoutError} You can retry opening checkout.
+            </div>
+          )}
           <div className="small mb-3 d-grid gap-1">
             <div><strong>Unique Donor ID:</strong> <code>{pendingOrder.donorUniqueId || '—'}</code></div>
             <div><strong>Donor:</strong> {pendingOrder.donorName} ({pendingOrder.donorEmail} · {pendingOrder.donorPhone})</div>
@@ -256,30 +356,24 @@ export default function DonationForm({ preselectedProgrammeId = '', preselectedC
             <div><strong>Current Status:</strong> <span className="badge bg-warning text-dark">PENDING</span></div>
           </div>
           <div className="d-flex flex-wrap gap-2">
-            <button type="button" className="btn btn-ngo-teal" onClick={handleGatewayConfirm} disabled={loading}>
-              {loading ? 'Verifying Signature...' : 'Complete Gateway Payment & Verify'}
+            <button
+              type="button"
+              className="btn btn-ngo-teal"
+              onClick={handleGatewayConfirm}
+              disabled={loading || (!checkoutReady && !checkoutError)}
+            >
+              {loading ? 'Opening secure checkout…' : checkoutReady ? 'Pay securely with Razorpay' : 'Loading secure checkout…'}
             </button>
-            <Link to="/donate/failure" className="btn btn-outline-danger">
-              Cancel Payment
-            </Link>
+            <button type="button" className="btn btn-outline-secondary" onClick={() => setPendingOrder(null)} disabled={loading}>
+              Cancel and edit donation
+            </button>
           </div>
         </div>
       ) : (
         <form onSubmit={handleSubmit} noValidate>
           <div className="mb-3">
-            <label className="form-label fw-semibold">Donation Frequency</label>
-            <div className="btn-group w-100">
-              {['ONE_TIME', 'MONTHLY'].map((freq) => (
-                <button
-                  key={freq}
-                  type="button"
-                  className={`btn ${form.frequency === freq ? 'btn-ngo-primary' : 'btn-outline-secondary'}`}
-                  onClick={() => setForm({ ...form, frequency: freq })}
-                >
-                  {freq === 'ONE_TIME' ? 'One-Time Gift' : 'Monthly Giving'}
-                </button>
-              ))}
-            </div>
+            <label className="form-label fw-semibold">Donation type</label>
+            <div className="form-control bg-light" aria-readonly="true">One-time donation</div>
           </div>
 
           <div className="mb-3">
@@ -348,7 +442,7 @@ export default function DonationForm({ preselectedProgrammeId = '', preselectedC
               onChange={(e) => setForm({ ...form, anonymousPublic: e.target.checked })}
             />
             <label htmlFor="anonymousDonationCheck" className="form-check-label small">
-              Make this an <strong>anonymous public donation</strong> (your name stays hidden on public supporter lists, while your name, email, and phone remain securely recorded with the foundation for verification and 80G receipts).
+              Make this an <strong>anonymous public donation</strong> (your name stays hidden on public supporter lists, while your name, email, and phone remain securely recorded with the foundation for verification and donation records).
             </label>
           </div>
 

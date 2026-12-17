@@ -2,23 +2,23 @@ import api from './api';
 import { supabaseDataService } from './supabaseDataService';
 
 export const donationService = {
-  async createDonation(payload) {
+  async createDonation(payload, { requireBackend = false } = {}) {
     try {
       const { data } = await api.post('/donations', payload);
       return data;
     } catch (err) {
-      if (supabaseDataService.isEnabled()) {
+      if (!requireBackend && supabaseDataService.isEnabled()) {
         return supabaseDataService.createDonation(payload);
       }
       throw err;
     }
   },
   async createPaymentOrder(donationId) {
-    const { data } = await api.post('/payments/create', { donationId });
+    const { data } = await api.post('/payments/create', { donationId }, { timeout: 30000 });
     return data;
   },
   async verifyPayment(payload) {
-    const { data } = await api.post('/payments/verify', payload);
+    const { data } = await api.post('/payments/verify', payload, { timeout: 30000 });
     return data;
   },
   async getMyDonations(email) {

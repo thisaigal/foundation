@@ -1,6 +1,7 @@
 package com.ngoplatform.controller;
 
 import com.ngoplatform.dto.PaymentCreateRequest;
+import com.ngoplatform.dto.PaymentOrderResponse;
 import com.ngoplatform.dto.PaymentVerifyRequest;
 import com.ngoplatform.entity.Transaction;
 import com.ngoplatform.service.PaymentService;
@@ -21,7 +22,7 @@ public class PaymentController {
     }
 
     @PostMapping("/create")
-    public ResponseEntity<Transaction> create(@Valid @RequestBody PaymentCreateRequest req) {
+    public ResponseEntity<PaymentOrderResponse> create(@Valid @RequestBody PaymentCreateRequest req) {
         return ResponseEntity.ok(service.createOrder(req.donationId()));
     }
 
@@ -31,7 +32,7 @@ public class PaymentController {
     }
 
     @PostMapping("/webhook")
-    public ResponseEntity<Map<String, String>> webhook(@RequestHeader(value = "X-Signature", required = false) String sig,
+    public ResponseEntity<Map<String, String>> webhook(@RequestHeader(value = "X-Razorpay-Signature", required = false) String sig,
                                                        @RequestBody String rawPayload) {
         if (!service.verifyWebhookSignature(rawPayload, sig)) {
             return ResponseEntity.status(401).body(Map.of("status", "invalid or missing signature"));

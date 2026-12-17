@@ -46,6 +46,7 @@ import {
   AdminDonations,
   AdminVolunteers,
   AdminNews,
+  AdminActivities,
   AdminGallery,
   AdminImpactContent,
   AdminUrgentDonations,
@@ -185,6 +186,7 @@ export default function AppRoutes() {
         <Route path="volunteers" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="VOLUNTEERS"><AdminVolunteers /></ProtectedRoute>} />
         <Route path="partnerships" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="PARTNERSHIPS"><AdminPartnerships /></ProtectedRoute>} />
         <Route path="news" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminNews /></ProtectedRoute>} />
+        <Route path="activities" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminActivities /></ProtectedRoute>} />
         <Route path="gallery" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminGallery /></ProtectedRoute>} />
         <Route path="impact" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminImpactContent /></ProtectedRoute>} />
         <Route path="enquiries" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="ENQUIRIES"><AdminEnquiries /></ProtectedRoute>} />

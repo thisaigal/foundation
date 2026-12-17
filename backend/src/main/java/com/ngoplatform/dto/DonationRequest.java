@@ -14,7 +14,7 @@ public record DonationRequest(
         @NotBlank @Email @Size(max = 150) String donorEmail,
         @NotBlank @Pattern(regexp = "^[0-9+\\-\\s()]{10,20}$", message = "Valid 10-15 digit phone number is required") String donorPhone,
         @NotNull @DecimalMin("1.00") @DecimalMax("100000000.00") BigDecimal amount,
-        @Pattern(regexp = "^(ONE_TIME|MONTHLY)$", message = "Frequency must be ONE_TIME or MONTHLY") String frequency,
+        @Pattern(regexp = "^ONE_TIME$", message = "Only one-time donations are currently supported") String frequency,
         @Size(max = 180) String purpose,
         Long campaignId,
         Long programmeId,

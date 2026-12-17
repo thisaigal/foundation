@@ -41,6 +41,15 @@ const CARD_SECTIONS = [
     fallbackImage: '/images/volunteering/volunteers-helping.jpg',
     descriptionKey: 'summary',
     nameKey: 'title'
+  },
+  {
+    key: 'activities',
+    label: 'Activity cards',
+    usage: 'Displayed in "Our activities" on /activities.',
+    imageKey: 'imageUrl',
+    fallbackImage: '/images/thisaigal/thisaigal_community_outreach2.jpeg',
+    descriptionKey: 'description',
+    nameKey: 'title'
   }
 ];
 
@@ -177,6 +186,17 @@ export default function AdminContent() {
         imageUrl: '/images/volunteering/volunteers-helping.jpg',
         published: true
       });
+    } else if (active === 'activities') {
+      setDraft({
+        id: null,
+        title: '',
+        category: 'Community outreach',
+        date: new Date().toISOString().slice(0, 10),
+        location: 'Villuppuram, Tamil Nadu',
+        description: '',
+        imageUrl: '/images/thisaigal/thisaigal_community_outreach2.jpeg',
+        published: true
+      });
     }
   };
 
@@ -253,6 +273,24 @@ export default function AdminContent() {
         saved = isNew
           ? await supabaseDataService.createNews(payload)
           : await supabaseDataService.updateNews(payload);
+      } else if (active === 'activities') {
+        const cleanTitle = String(draft.title || '').trim();
+        if (!cleanTitle) throw new Error('Activity title is required.');
+        const img = sanitizeImageUrl(draft.imageUrl || draft.image, section.fallbackImage);
+        const payload = {
+          ...draft,
+          title: cleanTitle,
+          category: String(draft.category || 'Community outreach').trim(),
+          date: draft.date || new Date().toISOString().slice(0, 10),
+          location: String(draft.location || 'Villuppuram, Tamil Nadu').trim(),
+          description: String(draft.description || cleanTitle).trim(),
+          imageUrl: img,
+          image: img,
+          published: draft.published !== false
+        };
+        saved = isNew
+          ? await supabaseDataService.createActivity(payload)
+          : await supabaseDataService.updateActivity(payload);
       }
 
       const setter = auth[`set${active[0].toUpperCase()}${active.slice(1)}`];
@@ -278,6 +316,7 @@ export default function AdminContent() {
       else if (active === 'programmes') await supabaseDataService.deleteProgramme(item.id);
       else if (active === 'campaigns') await supabaseDataService.deleteCampaign(item.id);
       else if (active === 'news') await supabaseDataService.deleteNews(item.id);
+      else if (active === 'activities') await supabaseDataService.deleteActivity(item.id);
 
       const setter = auth[`set${active[0].toUpperCase()}${active.slice(1)}`];
       setter((current) => current.filter((entry) => String(entry.id) !== String(item.id)));
@@ -765,13 +804,19 @@ export default function AdminContent() {
                       <div className="col-sm-6"><Field label="Goal Amount (₹)" type="number" min="0" value={draft.goalAmount ?? 0} onChange={(e) => setDraft({ ...draft, goalAmount: e.target.value })} /></div>
                     </div>
                   )}
-                  {active === 'news' && (
+                  {(active === 'news' || active === 'activities') && (
                     <Field label="Category" value={draft.category || ''} onChange={(e) => setDraft({ ...draft, category: e.target.value })} />
+                  )}
+                  {active === 'activities' && (
+                    <div className="row g-2">
+                      <div className="col-sm-5"><Field label="Date" type="date" value={draft.date || ''} onChange={(e) => setDraft({ ...draft, date: e.target.value })} /></div>
+                      <div className="col-sm-7"><Field label="Location" value={draft.location || ''} onChange={(e) => setDraft({ ...draft, location: e.target.value })} /></div>
+                    </div>
                   )}
                   <ImageInput
                     label="Card Image (URL, Library, or Upload)"
                     value={draft[section.imageKey] || draft.image || ''}
-                    onChange={(url) => setDraft({ ...draft, [section.imageKey]: url, ...(active === 'institutions' ? { image: url } : {}) })}
+                    onChange={(url) => setDraft({ ...draft, [section.imageKey]: url, ...((active === 'institutions' || active === 'activities') ? { image: url } : {}) })}
                     onError={setError}
                   />
                   <label className="form-label small fw-semibold w-100 mb-2">

@@ -194,14 +194,15 @@ export function AuthProvider({ children }) {
         supabaseDataService.fetchContactMessages(),
         supabaseDataService.fetchSubscribers(),
         supabaseDataService.fetchAssistanceRequests(),
-        supabaseDataService.fetchContributions()
+        supabaseDataService.fetchContributions(),
+        supabaseDataService.fetchDonations()
       ])).then(async (results) => {
         const { data: sessionData } = await supabase.auth.getSession();
         if (!mounted || !sessionData?.session) return;
         const [
           progRes, instRes, campRes, newsRes, impactRes, helpRes, actRes,
           galleryRes, storiesRes, volunteersRes, partnershipsRes, enquiriesRes,
-          subscribersRes, assistanceRes, contributionsRes
+          subscribersRes, assistanceRes, contributionsRes, donationsRes
         ] = results;
         if (progRes.status === 'fulfilled' && progRes.value?.length) setProgrammes(progRes.value);
         if (instRes.status === 'fulfilled' && instRes.value?.length) setInstitutions(instRes.value);
@@ -218,6 +219,7 @@ export function AuthProvider({ children }) {
         if (subscribersRes.status === 'fulfilled' && subscribersRes.value) setSubscribers(subscribersRes.value);
         if (assistanceRes.status === 'fulfilled' && assistanceRes.value) setAssistanceRequests(assistanceRes.value);
         if (contributionsRes.status === 'fulfilled' && contributionsRes.value) setContributions(contributionsRes.value);
+        if (donationsRes.status === 'fulfilled' && donationsRes.value?.length) setDonations(donationsRes.value);
         results.forEach((result) => {
           if (result.status === 'rejected') console.error('Supabase admin data hydration failed:', result.reason);
         });
@@ -655,7 +657,7 @@ export function AuthProvider({ children }) {
         programmeId: cleanPayload.programmeId ? Number(cleanPayload.programmeId) : null,
         campaignId: cleanPayload.campaignId ? Number(cleanPayload.campaignId) : null,
         anonymousPublic: cleanPayload.anonymousPublic
-      });
+      }, { requireBackend: true });
       const order = await donationService.createPaymentOrder(created.id);
       const record = {
         ...created,
@@ -663,6 +665,9 @@ export function AuthProvider({ children }) {
         id: created.id,
         status: 'PENDING',
         gatewayOrderId: order.gatewayOrderId,
+        gatewayKeyId: order.keyId,
+        gatewayAmount: order.amount,
+        gatewayCurrency: order.currency,
         createdAt: new Date().toISOString().slice(0, 10)
       };
       setDonations((prev) => [record, ...prev]);
@@ -670,7 +675,26 @@ export function AuthProvider({ children }) {
       return { record, mode: 'backend' };
     } catch (err) {
       if (!ENABLE_LOCAL_DEMO) {
-        throw new Error(err?.response?.data?.message || 'Payment gateway order creation failed. Please try again.');
+        if (err?.response?.data?.message) {
+          throw new Error(err.response.data.message);
+        }
+        const fieldErrors = err?.response?.data?.fields;
+        if (fieldErrors && typeof fieldErrors === 'object') {
+          const firstMessage = Object.values(fieldErrors).find((msg) => typeof msg === 'string' && msg.trim());
+          if (firstMessage) {
+            throw new Error(firstMessage);
+          }
+        }
+        if (err?.response?.status === 502) {
+          throw new Error(err.response.data?.message || 'The payment provider is unavailable. Please try again later.');
+        }
+        if (err?.message?.includes('Backend API is not configured')) {
+          throw new Error(err.message);
+        }
+        if (!err?.response) {
+          throw new Error('Cannot reach the payment backend. Start the Spring Boot service or set VITE_API_BASE_URL to its public API URL.');
+        }
+        throw new Error('Razorpay could not create the payment order. Check the backend payment configuration and try again.');
       }
       const localId = `DON-${Date.now().toString().slice(-6)}`;
       const gatewayOrderId = `ORD-${generateRandomHex(5).toUpperCase()}`;

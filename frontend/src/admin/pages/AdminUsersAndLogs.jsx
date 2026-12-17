@@ -110,7 +110,12 @@ export function AdminUserManagement() {
       });
       await refreshUsers();
     } catch (err) {
-      setError(err.response?.data?.message || err.message || 'Unable to send invitation.');
+      const msg = err.response?.data?.message || err.message || 'Unable to send invitation.';
+      if (msg.includes('VITE_API_BASE_URL')) {
+        setError('Sending email invitations requires the Spring Boot backend (VITE_API_BASE_URL). In Supabase-only mode, create users in Supabase Dashboard → Authentication → Users and manage their roles here.');
+      } else {
+        setError(msg);
+      }
     } finally {
       setSubmitting(false);
     }

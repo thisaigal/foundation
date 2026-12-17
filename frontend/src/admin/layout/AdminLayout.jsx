@@ -27,6 +27,7 @@ const ADMIN_NAV_GROUPS = [
       { to: '/admin/programmes', label: 'Programmes', permission: 'PROGRAMMES' },
       { to: '/admin/campaigns', label: 'Campaigns', permission: 'CAMPAIGNS' },
       { to: '/admin/news', label: 'News & Events', permission: 'CONTENT' },
+      { to: '/admin/activities', label: 'Activity Cards', permission: 'CONTENT' },
       { to: '/admin/gallery', label: 'Photo Gallery', permission: 'CONTENT' },
       { to: '/admin/impact', label: 'Impact & Stories', permission: 'CONTENT' }
     ]
