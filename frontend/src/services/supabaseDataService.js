@@ -860,6 +860,26 @@ export const supabaseDataService = {
     return mapVolunteerRow(data);
   },
 
+  async updateVolunteer(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for volunteer management.');
+    const { data, error } = await supabase
+      .from('volunteers')
+      .update({
+        full_name: item.fullName,
+        email: item.email,
+        phone: item.phone || null,
+        city: item.city || null,
+        area_of_interest: item.areaOfInterest || null,
+        availability: item.availability || null,
+        status: item.status || 'PENDING'
+      })
+      .eq('id', item.id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapVolunteerRow(data);
+  },
+
   async deleteVolunteer(id) {
     if (!this.isEnabled()) throw new Error('Supabase is not configured for volunteer management.');
     const { error } = await supabase.from('volunteers').delete().eq('id', id);
@@ -872,6 +892,26 @@ export const supabaseDataService = {
       .from('partnerships')
       .update({ status })
       .eq('id', id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapPartnershipRow(data);
+  },
+
+  async updatePartnership(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for partnership management.');
+    const { data, error } = await supabase
+      .from('partnerships')
+      .update({
+        organisation_name: item.organisationName,
+        contact_person: item.contactPerson,
+        contact_email: item.contactEmail,
+        contact_phone: item.contactPhone || null,
+        partnership_type: item.partnershipType,
+        proposal_summary: item.proposalSummary || null,
+        status: item.status || 'NEW'
+      })
+      .eq('id', item.id)
       .select('*')
       .single();
     if (error) throw error;
@@ -896,10 +936,41 @@ export const supabaseDataService = {
     return mapContactMessageRow(data);
   },
 
+  async updateContactMessage(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for enquiry management.');
+    const { data, error } = await supabase
+      .from('contact_messages')
+      .update({
+        name: item.name,
+        email: item.email,
+        phone: item.phone || null,
+        subject: item.subject || null,
+        message: item.message,
+        status: item.status || 'UNREAD'
+      })
+      .eq('id', item.id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapContactMessageRow(data);
+  },
+
   async deleteContactMessage(id) {
     if (!this.isEnabled()) throw new Error('Supabase is not configured for enquiry management.');
     const { error } = await supabase.from('contact_messages').delete().eq('id', id);
     if (error) throw error;
+  },
+
+  async updateSubscriberStatus(id, active) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for subscriber management.');
+    const { data, error } = await supabase
+      .from('newsletter_subscribers')
+      .update({ active: Boolean(active) })
+      .eq('id', id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapSubscriberRow(data);
   },
 
   async deleteSubscriber(id) {
@@ -1002,6 +1073,33 @@ export const supabaseDataService = {
     return mapAssistanceRequestRow(data);
   },
 
+  async updateAssistanceRequest(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for assistance request management.');
+    const { data, error } = await supabase
+      .from('assistance_requests')
+      .update({
+        full_name: item.fullName,
+        age: item.age || null,
+        phone: item.phone || '',
+        email: item.email || null,
+        address: item.address || null,
+        district: item.district || null,
+        category: item.category,
+        situation: item.situation,
+        why_help: item.whyHelp || null,
+        help_type: item.helpType || null,
+        amount: Number(item.amount || 0),
+        family_members: item.familyMembers || null,
+        status: item.status || 'PENDING_VERIFICATION',
+        updates: Array.isArray(item.updates) ? item.updates : []
+      })
+      .eq('id', item.id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapAssistanceRequestRow(data);
+  },
+
   async deleteAssistanceRequest(id) {
     if (!this.isEnabled()) throw new Error('Supabase is not configured for assistance request management.');
     const { error } = await supabase.from('assistance_requests').delete().eq('id', id);
@@ -1037,6 +1135,27 @@ export const supabaseDataService = {
       .from('contributions')
       .update({ status })
       .eq('id', id)
+      .select('*')
+      .single();
+    if (error) throw error;
+    return mapContributionRow(data);
+  },
+
+  async updateContribution(item) {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for contribution management.');
+    const { data, error } = await supabase
+      .from('contributions')
+      .update({
+        donor_name: item.donorName,
+        email: item.email,
+        phone: item.phone || null,
+        support_type: item.type || item.supportType || 'Financial Assistance',
+        pledged_amount: Number(item.amount ?? item.pledgedAmount ?? 0),
+        message: item.message || null,
+        anonymous_public: Boolean(item.anonymousPublic),
+        status: item.status || 'PENDING_VERIFICATION'
+      })
+      .eq('id', item.id)
       .select('*')
       .single();
     if (error) throw error;
@@ -1280,15 +1399,19 @@ export const supabaseDataService = {
     if (!this.isEnabled()) return null;
     const { data, error } = await supabase
       .from('donations')
-      .select('*, transactions(gateway_order_id, gateway_payment_id, payment_status, verified_at)')
+      .select('*, campaign:campaigns(title), programme:programmes(title), transactions(id, gateway_order_id, gateway_payment_id, payment_status, verified_at)')
       .order('created_at', { ascending: false });
     if (error) throw error;
     return (data || []).map((row) => {
       const tx = Array.isArray(row.transactions) ? row.transactions[0] : row.transactions;
       return {
         ...mapDonationRow(row),
+        transactionId: tx?.id || null,
+        campaign: row.campaign?.title || '',
+        programme: row.programme?.title || '',
         gatewayOrderId: tx?.gateway_order_id || '',
         gatewayPaymentId: tx?.gateway_payment_id || '',
+        transactionStatus: tx?.payment_status || row.status || 'PENDING',
         verifiedAt: tx?.verified_at || null
       };
     });
@@ -1303,7 +1426,7 @@ export const supabaseDataService = {
         .order('created_at', { ascending: false }),
       supabase
         .from('donations')
-        .select('id, donor_name, donor_email, donor_phone, amount, frequency, purpose, status, created_at, campaign:campaigns(title), programme:programmes(title), transactions(id, gateway_order_id, gateway_payment_id, payment_status, verified_at)')
+        .select('id, donor_unique_id, donor_name, donor_email, donor_phone, amount, frequency, purpose, status, anonymous_public, created_at, campaign:campaigns(title), programme:programmes(title), transactions(id, gateway_order_id, gateway_payment_id, payment_status, verified_at)')
         .order('created_at', { ascending: false })
     ]);
 
@@ -1326,9 +1449,11 @@ export const supabaseDataService = {
       return {
         transactionId: tx?.id || `don-${d.id}`,
         donationId: d.id,
+        donorUniqueId: d.donor_unique_id || '',
         donorName: d.donor_name || '',
         donorEmail: d.donor_email || '',
         donorPhone: d.donor_phone || '',
+        anonymousPublic: Boolean(d.anonymous_public),
         amount: Number(d.amount || 0),
         frequency: d.frequency || 'ONE_TIME',
         donationStatus: d.status || 'PENDING',

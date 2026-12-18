@@ -5,6 +5,11 @@ import { sanitizeUserForSession } from '../utils/rbac';
 
 const isEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
 
+const isExternalApiConfigured = () => {
+  const configured = (import.meta.env.VITE_API_BASE_URL || '').trim();
+  return /^https?:\/\//i.test(configured);
+};
+
 async function resolveSupabaseUserProfile(supabaseUser, accessToken) {
   const meta = supabaseUser?.user_metadata || {};
   const fallback = {
@@ -17,16 +22,18 @@ async function resolveSupabaseUserProfile(supabaseUser, accessToken) {
     active: true
   };
 
-  // Prefer Spring Boot /auth/me when backend is reachable (auto-syncs public.users & returns authoritative role/permissions)
-  try {
-    const { data } = await api.get('/auth/me', {
-      headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined
-    });
-    if (data?.role) {
-      return sanitizeUserForSession({ ...fallback, ...data, token: accessToken });
+  // Prefer Spring Boot /auth/me when an external Spring Boot backend URL is configured
+  if (isExternalApiConfigured()) {
+    try {
+      const { data } = await api.get('/auth/me', {
+        headers: accessToken ? { Authorization: `Bearer ${accessToken}` } : undefined
+      });
+      if (data && typeof data === 'object' && data.role) {
+        return sanitizeUserForSession({ ...fallback, ...data, token: accessToken });
+      }
+    } catch {
+      // Backend may be offline in frontend+Supabase direct mode; fall back to direct Supabase query
     }
-  } catch {
-    // Backend may be offline in frontend+Supabase direct mode; fall back to direct Supabase query
   }
 
   const dbProfile = await supabaseDataService.fetchUserProfile({
@@ -89,67 +96,58 @@ export const authService = {
     }
 
     const { data } = await api.post('/auth/login', { email: clean, password });
+    if (isSupabaseConfigured && supabase && data?.token && data?.refreshToken) {
+      try {
+        await supabase.auth.setSession({
+          access_token: data.token,
+          refresh_token: data.refreshToken
+        });
+      } catch {
+        // Ignore if session hydration fails; token is persisted below
+      }
+    }
     const safeUser = sanitizeUserForSession(data);
     saveSession(safeUser, data.token);
     return safeUser;
   },
 
-  async registerWithSupabase(payload, role) {
-    const cleanEmail = String(payload.email || '').trim().toLowerCase();
-    const { data, error } = await supabase.auth.signUp({
-      email: cleanEmail,
-      password: payload.password,
-      options: {
-        emailRedirectTo: `${window.location.origin}/login`,
-        data: {
-          full_name: String(payload.fullName || '').trim(),
-          phone: String(payload.phone || '').trim(),
-          role
-        }
+  async registerWithServerOrSupabase(payload, role) {
+    try {
+      const { data } = await api.post('/auth/register', { ...payload, role });
+      if (data?.requiresEmailConfirmation) {
+        return data;
       }
-    });
-
-    if (error) {
-      const status = error.message?.toLowerCase().includes('already') ? 409 : 400;
-      const wrapped = new Error(error.message);
-      wrapped.response = { status, data: { message: error.message } };
-      throw wrapped;
-    }
-
-    if (data?.session?.access_token && data?.user) {
-      const safeUser = await resolveSupabaseUserProfile(data.user, data.session.access_token);
-      saveSession(safeUser, data.session.access_token);
+      if (isSupabaseConfigured && supabase && data?.token && data?.refreshToken) {
+        await supabase.auth.setSession({
+          access_token: data.token,
+          refresh_token: data.refreshToken
+        }).catch(() => {});
+      }
+      const safeUser = sanitizeUserForSession(data);
+      saveSession(safeUser, data.token);
       return safeUser;
+    } catch (err) {
+      const status = err?.response?.status;
+      if (status === 400 || status === 409 || status === 429) {
+        throw new Error(err?.response?.data?.message || 'Unable to register with those details.');
+      }
+      if (isExternalApiConfigured()) {
+        const legacyPath = role === 'ASSISTANCE_APPLICANT' ? '/auth/register/applicant' : '/auth/register/donor';
+        const { data } = await api.post(legacyPath, payload);
+        const safeUser = sanitizeUserForSession(data);
+        saveSession(safeUser, data.token);
+        return safeUser;
+      }
+      throw new Error(err?.response?.data?.message || err?.message || 'Registration failed.');
     }
-
-    // Email confirmation enabled in Supabase project: account created, awaiting verification link
-    return {
-      requiresEmailConfirmation: true,
-      email: cleanEmail,
-      fullName: String(payload.fullName || '').trim(),
-      role,
-      message: 'Account created. Please check your email to confirm your address before signing in.'
-    };
   },
 
   async registerDonor(payload) {
-    if (isSupabaseConfigured && supabase) {
-      return this.registerWithSupabase(payload, 'DONOR');
-    }
-    const { data } = await api.post('/auth/register/donor', payload);
-    const safeUser = sanitizeUserForSession(data);
-    saveSession(safeUser, data.token);
-    return safeUser;
+    return this.registerWithServerOrSupabase(payload, 'DONOR');
   },
 
   async registerApplicant(payload) {
-    if (isSupabaseConfigured && supabase) {
-      return this.registerWithSupabase(payload, 'ASSISTANCE_APPLICANT');
-    }
-    const { data } = await api.post('/auth/register/applicant', payload);
-    const safeUser = sanitizeUserForSession(data);
-    saveSession(safeUser, data.token);
-    return safeUser;
+    return this.registerWithServerOrSupabase(payload, 'ASSISTANCE_APPLICANT');
   },
 
   async forgotPassword(email) {
@@ -194,6 +192,8 @@ export const authService = {
   },
 
   async logout() {
+    localStorage.removeItem('ngo_jwt');
+    localStorage.removeItem('ngo_user');
     if (isSupabaseConfigured && supabase) {
       try {
         await supabase.auth.signOut();
@@ -201,8 +201,6 @@ export const authService = {
         // Ignore signOut network errors
       }
     }
-    localStorage.removeItem('ngo_jwt');
-    localStorage.removeItem('ngo_user');
   },
 
   getCurrentUser() {

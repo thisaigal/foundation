@@ -42,70 +42,26 @@ const worksheetXml = (headers, rows) => {
 </worksheet>`;
 };
 
-const worksheetRelationship = (id, target) => (
-  `<Relationship Id="rId${id}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="${target}"/>`
-);
+const buildXlsxBytes = (sheets) => {
+  const overrides = sheets
+    .map((_, idx) => `<Override PartName="/xl/worksheets/sheet${idx + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`)
+    .join('\n  ');
 
-export function createAdminReportWorkbook(report) {
-  const signups = Array.isArray(report?.signups) ? report.signups : [];
-  const payments = Array.isArray(report?.payments) ? report.payments : [];
+  const sheetTags = sheets
+    .map((sheet, idx) => `<sheet name="${escapeXml(sheet.name.slice(0, 31))}" sheetId="${idx + 1}" r:id="rId${idx + 1}"/>`)
+    .join('\n    ');
 
-  const signupRows = signups.map((signup) => [
-    signup.memberId,
-    signup.fullName,
-    signup.email,
-    signup.phone,
-    signup.role,
-    signup.active ? 'Active' : 'Inactive',
-    signup.signedUpAt
-  ]);
-  const paymentRows = payments.map((payment) => [
-    payment.transactionId,
-    payment.donationId,
-    payment.donorName,
-    payment.donorEmail,
-    payment.donorPhone,
-    Number(payment.amount || 0),
-    payment.frequency,
-    payment.donationStatus,
-    payment.transactionStatus,
-    payment.purpose,
-    payment.campaign,
-    payment.programme,
-    payment.gatewayOrderId,
-    payment.gatewayPaymentId,
-    payment.createdAt,
-    payment.verifiedAt
-  ]);
-
-  const signupHeaders = ['Member ID', 'Name', 'Email', 'Phone', 'Role', 'Status', 'Signed Up At'];
-  const paymentHeaders = [
-    'Transaction ID',
-    'Donation ID',
-    'Donor Name',
-    'Donor Email',
-    'Donor Phone',
-    'Amount (INR)',
-    'Frequency',
-    'Donation Status',
-    'Transaction Status',
-    'Purpose',
-    'Campaign',
-    'Programme',
-    'Gateway Order ID',
-    'Gateway Payment ID',
-    'Created At',
-    'Verified At'
-  ];
+  const relTags = sheets
+    .map((_, idx) => `<Relationship Id="rId${idx + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${idx + 1}.xml"/>`)
+    .join('\n  ');
 
   const files = {
     '[Content_Types].xml': strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+  <Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
   <Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>
-  <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
-  <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>
+  ${overrides}
 </Types>`),
     '_rels/.rels': strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
@@ -114,33 +70,167 @@ export function createAdminReportWorkbook(report) {
     'xl/workbook.xml': strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheets>
-    <sheet name="Signups" sheetId="1" r:id="rId1"/>
-    <sheet name="Payments" sheetId="2" r:id="rId2"/>
+    ${sheetTags}
   </sheets>
 </workbook>`),
     'xl/_rels/workbook.xml.rels': strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  ${worksheetRelationship(1, 'worksheets/sheet1.xml')}
-  ${worksheetRelationship(2, 'worksheets/sheet2.xml')}
-</Relationships>`),
-    'xl/worksheets/sheet1.xml': strToU8(worksheetXml(signupHeaders, signupRows)),
-    'xl/worksheets/sheet2.xml': strToU8(worksheetXml(paymentHeaders, paymentRows))
+  ${relTags}
+</Relationships>`)
   };
 
-  return zipSync(files, { level: 6 });
-}
+  sheets.forEach((sheet, idx) => {
+    files[`xl/worksheets/sheet${idx + 1}.xml`] = strToU8(worksheetXml(sheet.headers, sheet.rows));
+  });
 
-export function downloadAdminReportWorkbook(report) {
-  const workbook = createAdminReportWorkbook(report);
-  const blob = new Blob([workbook], {
+  return zipSync(files, { level: 6 });
+};
+
+const triggerXlsxDownload = (bytes, filename) => {
+  const blob = new Blob([bytes], {
     type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
   });
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `trustconnect-admin-report-${new Date().toISOString().slice(0, 10)}.xlsx`;
+  link.download = filename;
   document.body.appendChild(link);
   link.click();
   link.remove();
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+};
+
+const formatDateTime = (value) => {
+  if (!value) return '';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('en-IN');
+};
+
+function buildPaymentSheets(rawPayments = []) {
+  const payments = Array.isArray(rawPayments) ? rawPayments : [];
+  const paymentHeaders = [
+    'Donation ID',
+    'Unique Donor ID',
+    'Who Paid (Donor Name)',
+    'Donor Email',
+    'Donor Phone',
+    'Public Visibility',
+    'Amount (INR)',
+    'Frequency',
+    'Donation Status',
+    'Transaction Status',
+    'Where Paid (Purpose)',
+    'Where Paid (Campaign)',
+    'Where Paid (Programme)',
+    'Transaction ID',
+    'Razorpay Order ID',
+    'Razorpay Payment ID',
+    'Paid / Created At (When)',
+    'Verified At (When)'
+  ];
+
+  const paymentRows = payments.map((p) => [
+    p.donationId ?? p.id ?? '',
+    p.donorUniqueId || '',
+    p.donorName || '',
+    p.donorEmail || '',
+    p.donorPhone || '',
+    p.anonymousPublic ? 'Anonymous Public' : 'Named Supporter',
+    Number(p.amount || 0),
+    p.frequency || 'ONE_TIME',
+    p.donationStatus || p.status || 'PENDING',
+    p.transactionStatus || p.paymentStatus || p.status || 'PENDING',
+    p.purpose || 'General Humanitarian Support',
+    p.campaign || '',
+    p.programme || '',
+    p.transactionId ?? '',
+    p.gatewayOrderId || '',
+    p.gatewayPaymentId || '',
+    formatDateTime(p.createdAt),
+    formatDateTime(p.verifiedAt)
+  ]);
+
+  const verified = payments.filter((p) => (p.donationStatus || p.status) === 'SUCCESS');
+  const pending = payments.filter((p) => (p.donationStatus || p.status) !== 'SUCCESS');
+  const verifiedTotal = verified.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+  const pendingTotal = pending.reduce((sum, p) => sum + Number(p.amount || 0), 0);
+
+  const byWhere = new Map();
+  payments.forEach((p) => {
+    const where = [p.campaign, p.programme, p.purpose].filter(Boolean).join(' · ') || 'General Humanitarian Support';
+    const current = byWhere.get(where) || { where, verifiedCount: 0, verifiedAmount: 0, pendingCount: 0, pendingAmount: 0 };
+    const amt = Number(p.amount || 0);
+    if ((p.donationStatus || p.status) === 'SUCCESS') {
+      current.verifiedCount += 1;
+      current.verifiedAmount += amt;
+    } else {
+      current.pendingCount += 1;
+      current.pendingAmount += amt;
+    }
+    byWhere.set(where, current);
+  });
+
+  const summaryHeaders = ['Category / Destination (Where)', 'Verified Count', 'Verified Amount (INR)', 'Pending Count', 'Pending Amount (INR)', 'Total Recorded (INR)'];
+  const summaryRows = [
+    ['ALL PAYMENTS TOTAL', verified.length, Number(verifiedTotal.toFixed(2)), pending.length, Number(pendingTotal.toFixed(2)), Number((verifiedTotal + pendingTotal).toFixed(2))],
+    ['---', '---', '---', '---', '---', '---'],
+    ...Array.from(byWhere.values()).map((entry) => [
+      entry.where,
+      entry.verifiedCount,
+      Number(entry.verifiedAmount.toFixed(2)),
+      entry.pendingCount,
+      Number(entry.pendingAmount.toFixed(2)),
+      Number((entry.verifiedAmount + entry.pendingAmount).toFixed(2))
+    ])
+  ];
+
+  return [
+    { name: 'Payment Details', headers: paymentHeaders, rows: paymentRows },
+    { name: 'Payment Summary', headers: summaryHeaders, rows: summaryRows }
+  ];
+}
+
+function buildSignupsSheet(rawSignups = []) {
+  const signups = Array.isArray(rawSignups) ? rawSignups : [];
+  const signupHeaders = ['Unique / Member ID', 'Name', 'Email', 'Phone', 'Role', 'Status', 'Signed Up At'];
+  const signupRows = signups.map((s) => [
+    s.memberId || s.uniqueId || '',
+    s.fullName || '',
+    s.email || '',
+    s.phone || '',
+    s.role || '',
+    s.active ? 'Active' : 'Inactive',
+    formatDateTime(s.signedUpAt || s.createdAt)
+  ]);
+  return { name: 'Users & Staff', headers: signupHeaders, rows: signupRows };
+}
+
+export function createPaymentsExcelWorkbook(payments) {
+  return buildXlsxBytes(buildPaymentSheets(payments));
+}
+
+export function downloadPaymentsExcelWorkbook(payments) {
+  const dateTag = new Date().toISOString().slice(0, 10);
+  triggerXlsxDownload(createPaymentsExcelWorkbook(payments), `thisaigal-payment-details-${dateTag}.xlsx`);
+}
+
+export function createSignupsExcelWorkbook(signups) {
+  return buildXlsxBytes([buildSignupsSheet(signups)]);
+}
+
+export function downloadSignupsExcelWorkbook(signups) {
+  const dateTag = new Date().toISOString().slice(0, 10);
+  triggerXlsxDownload(createSignupsExcelWorkbook(signups), `thisaigal-users-staff-${dateTag}.xlsx`);
+}
+
+export function createAdminReportWorkbook(report) {
+  return buildXlsxBytes([
+    ...buildPaymentSheets(report?.payments),
+    buildSignupsSheet(report?.signups)
+  ]);
+}
+
+export function downloadAdminReportWorkbook(report) {
+  const dateTag = new Date().toISOString().slice(0, 10);
+  triggerXlsxDownload(createAdminReportWorkbook(report), `thisaigal-full-report-${dateTag}.xlsx`);
 }

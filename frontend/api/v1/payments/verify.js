@@ -1,6 +1,7 @@
 import {
   callRazorpay,
   constantTimeEqualHex,
+  enforceRateLimit,
   getRazorpayCredentials,
   getSupabaseAdmin,
   hmacSha256Hex,
@@ -14,6 +15,7 @@ export default async function handler(req, res) {
   }
 
   try {
+    enforceRateLimit(req, { keyPrefix: 'payments-verify', max: 30, windowMs: 60 * 1000 });
     const body = await readJsonBody(req);
     const donationId = Number(body.donationId);
     const gatewayOrderId = String(body.gatewayOrderId || '').trim();

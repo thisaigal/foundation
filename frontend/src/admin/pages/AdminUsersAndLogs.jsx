@@ -33,14 +33,17 @@ export function AdminUserManagement() {
   const loadUsers = async () => {
     try {
       const records = await adminService.listUsers();
-      return (records || []).map(mapAdminUser);
-    } catch {
-      if (supabaseDataService.isEnabled()) {
-        const remote = await supabaseDataService.fetchAdminUsers();
-        if (remote) return remote.map(mapAdminUser);
+      if (Array.isArray(records)) {
+        return records.map(mapAdminUser);
       }
-      throw new Error('Unable to load platform accounts.');
+    } catch {
+      // Fall back to direct Supabase query below
     }
+    if (supabaseDataService.isEnabled()) {
+      const remote = await supabaseDataService.fetchAdminUsers();
+      if (remote) return remote.map(mapAdminUser);
+    }
+    throw new Error('Unable to load platform accounts.');
   };
 
   const refreshUsers = async () => {
@@ -128,12 +131,15 @@ export function AdminUserManagement() {
     setMessage('');
     try {
       let savedUser;
+      const updatePayload = {
+        fullName: String(editingUser.fullName || '').trim(),
+        phone: String(editingUser.phone || '').trim(),
+        role: editingUser.role,
+        permissions: editingUser.permissions || [],
+        active: editingUser.active
+      };
       try {
-        savedUser = await adminService.updateUserAccess(editingUser.id, {
-          role: editingUser.role,
-          permissions: editingUser.permissions || [],
-          active: editingUser.active
-        });
+        savedUser = await adminService.updateUser(editingUser.id, updatePayload);
       } catch {
         if (supabaseDataService.isEnabled()) {
           savedUser = await supabaseDataService.updateAdminUserAccess(editingUser.id, {
@@ -148,10 +154,25 @@ export function AdminUserManagement() {
       setUsers((current) => current.map((item) => (
         String(item.id) === String(savedUser.id) ? mapAdminUser(savedUser) : item
       )));
-      setMessage(`Updated permissions and status for ${editingUser.email}.`);
+      setMessage(`Updated profile, permissions, and status for ${editingUser.email}.`);
       setEditingUser(null);
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Unable to update user.');
+    }
+  };
+
+  const handleDeleteUser = async (targetUser) => {
+    if (!targetUser || String(targetUser.id) === String(currentUser?.id)) return;
+    if (!window.confirm(`Delete account ${targetUser.email}? This action removes user access immediately.`)) return;
+    setError('');
+    setMessage('');
+    try {
+      await adminService.deleteUser(targetUser.id);
+      setUsers((current) => current.filter((item) => String(item.id) !== String(targetUser.id)));
+      if (editingUser && String(editingUser.id) === String(targetUser.id)) setEditingUser(null);
+      setMessage(`Deleted user account ${targetUser.email}.`);
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || 'Unable to delete user.');
     }
   };
 
@@ -241,6 +262,25 @@ export function AdminUserManagement() {
                 <button type="button" className="btn-close" aria-label="Close" onClick={() => setEditingUser(null)} />
               </div>
               <div className="row g-3 mb-3">
+                <div className="col-sm-6">
+                  <label className="form-label small fw-semibold w-100">Full Name
+                    <input
+                      className="form-control mt-1"
+                      required
+                      value={editingUser.fullName || ''}
+                      onChange={(e) => setEditingUser({ ...editingUser, fullName: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <div className="col-sm-6">
+                  <label className="form-label small fw-semibold w-100">Phone
+                    <input
+                      className="form-control mt-1"
+                      value={editingUser.phone || ''}
+                      onChange={(e) => setEditingUser({ ...editingUser, phone: e.target.value })}
+                    />
+                  </label>
+                </div>
                 <div className="col-sm-6">
                   <label className="form-label small fw-semibold w-100">Role
                     <select
@@ -344,14 +384,23 @@ export function AdminUserManagement() {
                         </span>
                       </td>
                       <td>
-                        <button
-                          type="button"
-                          className="btn btn-outline-primary btn-sm"
-                          disabled={String(u.id) === String(currentUser?.id)}
-                          onClick={() => setEditingUser({ ...u, permissions: [...(u.permissions || [])] })}
-                        >
-                          Manage
-                        </button>
+                        <div className="d-flex gap-1">
+                          <button
+                            type="button"
+                            className="btn btn-outline-primary btn-sm"
+                            onClick={() => setEditingUser({ ...u, permissions: [...(u.permissions || [])] })}
+                          >
+                            Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline-danger btn-sm"
+                            disabled={String(u.id) === String(currentUser?.id)}
+                            onClick={() => handleDeleteUser(u)}
+                          >
+                            Delete
+                          </button>
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -369,22 +418,27 @@ export function AdminAuditLogs() {
   const { user } = useAuth();
   const [auditLogs, setAuditLogs] = useState([]);
   const [loadError, setLoadError] = useState('');
+  const [message, setMessage] = useState('');
   const [loading, setLoading] = useState(true);
+  const [deleting, setDeleting] = useState(false);
   const [query, setQuery] = useState('');
   const [actionFilter, setActionFilter] = useState('ALL');
 
+  const fetchLogs = async () => {
+    try {
+      const records = await adminService.listAuditLogs();
+      if (Array.isArray(records)) return records;
+    } catch {
+      // Fall back below
+    }
+    if (supabaseDataService.isEnabled()) {
+      return await supabaseDataService.fetchAuditLogs();
+    }
+    throw new Error('Unable to load audit logs.');
+  };
+
   useEffect(() => {
     let active = true;
-    const fetchLogs = async () => {
-      try {
-        return await adminService.listAuditLogs();
-      } catch {
-        if (supabaseDataService.isEnabled()) {
-          return await supabaseDataService.fetchAuditLogs();
-        }
-        throw new Error('Unable to load audit logs.');
-      }
-    };
     fetchLogs()
       .then((records) => {
         if (active) setAuditLogs((records || []).map((record) => ({
@@ -410,14 +464,62 @@ export function AdminAuditLogs() {
     return matchesAction && text.includes(query.toLowerCase());
   }), [auditLogs, actionFilter, query]);
 
+  const handleDeleteLog = async (log) => {
+    if (!window.confirm(`Delete audit log #${log.id} (${log.action})?`)) return;
+    setLoadError('');
+    setMessage('');
+    setDeleting(true);
+    try {
+      await adminService.deleteAuditLog(log.id);
+      setAuditLogs((prev) => prev.filter((item) => String(item.id) !== String(log.id)));
+      setMessage(`Deleted audit log #${log.id}.`);
+    } catch (err) {
+      setLoadError(err.response?.data?.message || err.message || 'Unable to delete audit log.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  const handleDeleteFiltered = async () => {
+    const ids = filtered.map((l) => l.id).filter((id) => Number.isInteger(Number(id)));
+    if (!ids.length) return;
+    if (!window.confirm(`Delete ${ids.length} visible audit log entry(ies)?`)) return;
+    setLoadError('');
+    setMessage('');
+    setDeleting(true);
+    try {
+      await adminService.deleteAuditLogs(ids);
+      const removed = new Set(ids.map(String));
+      setAuditLogs((prev) => prev.filter((item) => !removed.has(String(item.id))));
+      setMessage(`Deleted ${ids.length} audit log entry(ies).`);
+    } catch (err) {
+      setLoadError(err.response?.data?.message || err.message || 'Unable to delete selected audit logs.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
     <div>
-      <div className="mb-4">
-        <span className="admin-eyebrow">Super Admin Security</span>
-        <h2 className="fw-bold text-ngo-primary mb-1">Security &amp; Audit Logs</h2>
-        <p className="text-muted mb-0">Review authentication attempts, role changes, gateway verifications, and request updates.</p>
+      <div className="d-flex justify-content-between align-items-end flex-wrap gap-2 mb-4">
+        <div>
+          <span className="admin-eyebrow">Super Admin Security</span>
+          <h2 className="fw-bold text-ngo-primary mb-1">Security &amp; Audit Logs</h2>
+          <p className="text-muted mb-0">Review authentication attempts, role changes, gateway verifications, or delete unwanted log entries.</p>
+        </div>
+        {filtered.length > 0 && (
+          <button
+            type="button"
+            className="btn btn-outline-danger btn-sm"
+            disabled={deleting}
+            onClick={handleDeleteFiltered}
+          >
+            Delete Visible Logs ({filtered.length})
+          </button>
+        )}
       </div>
 
+      {message && <div className="alert alert-success py-2 small" role="status">{message}</div>}
       {loadError && <div className="alert alert-danger" role="alert">{loadError}</div>}
       {loading && <div className="text-muted py-3">Loading audit logs…</div>}
 
@@ -450,6 +552,7 @@ export function AdminAuditLogs() {
                 <th>Action</th>
                 <th>Entity</th>
                 <th>Details</th>
+                <th>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -461,8 +564,21 @@ export function AdminAuditLogs() {
                   <td><code>{log.action}</code></td>
                   <td className="small">{log.entityName}</td>
                   <td className="small text-muted">{log.details}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className="btn btn-outline-danger btn-sm"
+                      disabled={deleting}
+                      onClick={() => handleDeleteLog(log)}
+                    >
+                      Delete
+                    </button>
+                  </td>
                 </tr>
               ))}
+              {!loading && filtered.length === 0 && (
+                <tr><td colSpan="7" className="text-center text-muted py-3">No audit log entries found.</td></tr>
+              )}
             </tbody>
           </table>
         </div>

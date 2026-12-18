@@ -40,8 +40,10 @@ function loadRazorpayCheckout() {
 export default function DonationForm({ preselectedProgrammeId = '', preselectedCampaignId = '' }) {
   const { user, programmes, campaigns, loginWithBackend, createDonationOrder, verifyDonationPayment } = useAuth();
   const isDonorLoggedIn = user?.role === ROLES.DONOR;
+  const isSignedInUser = Boolean(user?.email);
+  const userIdentityKey = user ? `${user.id || ''}:${user.email || ''}` : 'guest';
 
-  const [checkoutMode, setCheckoutMode] = useState(isDonorLoggedIn ? 'account' : 'guest');
+  const [checkoutMode, setCheckoutMode] = useState(isSignedInUser ? 'account' : 'guest');
   const [loginEmail, setLoginEmail] = useState('');
   const [loginPassword, setLoginPassword] = useState('');
   const [loginError, setLoginError] = useState('');
@@ -66,16 +68,28 @@ export default function DonationForm({ preselectedProgrammeId = '', preselectedC
   const [checkoutError, setCheckoutError] = useState('');
 
   useEffect(() => {
-    if (isDonorLoggedIn) {
+    setPendingOrder(null);
+    setVerifiedReceipt(null);
+    setStatus({ type: '', message: '' });
+
+    if (isSignedInUser) {
       setCheckoutMode('account');
       setForm((prev) => ({
         ...prev,
-        donorName: prev.donorName || user.fullName || '',
-        donorEmail: prev.donorEmail || user.email || '',
-        donorPhone: prev.donorPhone || user.phone || ''
+        donorName: user.fullName || '',
+        donorEmail: user.email || '',
+        donorPhone: user.phone || ''
+      }));
+    } else {
+      setCheckoutMode('guest');
+      setForm((prev) => ({
+        ...prev,
+        donorName: '',
+        donorEmail: '',
+        donorPhone: ''
       }));
     }
-  }, [isDonorLoggedIn, user]);
+  }, [userIdentityKey]);
 
   useEffect(() => {
     let active = true;
@@ -170,12 +184,12 @@ export default function DonationForm({ preselectedProgrammeId = '', preselectedC
         amount: pendingOrder.gatewayAmount,
         currency: pendingOrder.gatewayCurrency,
         order_id: pendingOrder.gatewayOrderId,
-        name: 'The AIGAL Foundation',
+        name: 'ThisaiGal Foundation',
         description: `One-time donation of ₹${Number(pendingOrder.amount).toLocaleString('en-IN')}`,
         prefill: {
           name: pendingOrder.donorName,
           email: pendingOrder.donorEmail,
-          contact: pendingOrder.donorPhone
+          contact: String(pendingOrder.donorPhone || '').replace(/[^\d+]/g, '')
         },
         notes: { donation_id: String(pendingOrder.id) },
         theme: { color: '#087f8c' },
@@ -193,7 +207,8 @@ export default function DonationForm({ preselectedProgrammeId = '', preselectedC
               donationId: pendingOrder.id,
               gatewayOrderId: response.razorpay_order_id,
               gatewayPaymentId: response.razorpay_payment_id,
-              signature: response.razorpay_signature
+              signature: response.razorpay_signature,
+              orderRecord: pendingOrder
             });
             setVerifiedReceipt(verified);
             setPendingOrder(null);
@@ -272,12 +287,12 @@ export default function DonationForm({ preselectedProgrammeId = '', preselectedC
           <span className="section-eyebrow">Simple &amp; Transparent Checkout</span>
           <h4 className="fw-bold text-ngo-primary mb-0">Make a Verified Contribution</h4>
         </div>
-        {isDonorLoggedIn && (
+        {isSignedInUser && (
           <span className="badge bg-ngo-secondary">Signed in: {user.fullName}</span>
         )}
       </div>
 
-      {!isDonorLoggedIn && (
+      {!isSignedInUser && (
         <div className="p-3 rounded-3 bg-light border mb-4">
           <div className="small fw-semibold text-ngo-primary mb-2">
             No account required for one-time donations. Choose how you would like to proceed:

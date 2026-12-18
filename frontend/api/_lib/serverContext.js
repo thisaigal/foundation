@@ -101,11 +101,73 @@ export async function readJsonBody(req) {
   }
 }
 
+const RATE_BUCKETS = new Map();
+const MAX_RATE_BUCKETS = 5000;
+
+export function getClientIp(req) {
+  const forwarded = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const realIp = String(req.headers['x-real-ip'] || '').trim();
+  return forwarded || realIp || req.socket?.remoteAddress || 'unknown';
+}
+
+export function enforceRateLimit(req, { keyPrefix = 'api', max = 20, windowMs = 60_000 } = {}) {
+  const now = Date.now();
+  if (RATE_BUCKETS.size >= MAX_RATE_BUCKETS) {
+    for (const [k, entry] of RATE_BUCKETS.entries()) {
+      if (now - entry.start >= windowMs) RATE_BUCKETS.delete(k);
+    }
+  }
+  const key = `${keyPrefix}:${getClientIp(req)}`;
+  const existing = RATE_BUCKETS.get(key);
+  if (!existing || now - existing.start >= windowMs) {
+    RATE_BUCKETS.set(key, { start: now, count: 1 });
+    return;
+  }
+  existing.count += 1;
+  if (existing.count > max) {
+    const err = new Error('Too many requests. Please wait a minute and try again.');
+    err.statusCode = 429;
+    throw err;
+  }
+}
+
+function getCheckoutSigningSecret() {
+  return (
+    process.env.CHECKOUT_TOKEN_SECRET
+    || process.env.JWT_SECRET
+    || process.env.RAZORPAY_KEY_SECRET
+    || process.env.SUPABASE_SERVICE_ROLE_KEY
+    || ''
+  ).trim();
+}
+
+export function createCheckoutToken(donationId, ttlMs = 2 * 60 * 60 * 1000) {
+  const secret = getCheckoutSigningSecret();
+  if (!secret) return '';
+  const exp = Date.now() + ttlMs;
+  const payload = `${Number(donationId)}.${exp}`;
+  const sig = hmacSha256Hex(payload, secret);
+  return `${payload}.${sig}`;
+}
+
+export function verifyCheckoutToken(donationId, token) {
+  const secret = getCheckoutSigningSecret();
+  if (!secret || !token) return false;
+  const parts = String(token).trim().split('.');
+  if (parts.length !== 3) return false;
+  const [rawId, rawExp, sig] = parts;
+  if (Number(rawId) !== Number(donationId)) return false;
+  const exp = Number(rawExp);
+  if (!Number.isFinite(exp) || Date.now() > exp) return false;
+  const expected = hmacSha256Hex(`${rawId}.${rawExp}`, secret);
+  return constantTimeEqualHex(expected, sig);
+}
+
 export function sendError(res, err, fallbackStatus = 500) {
   const status = err?.statusCode || fallbackStatus;
   res.status(status).json({
     error: status >= 500 ? 'Server Error' : 'Bad Request',
-    message: err?.message || 'Unexpected server error.'
+    message: status >= 500 ? 'An unexpected server error occurred. Please try again shortly.' : (err?.message || 'Request failed.')
   });
 }
 
@@ -133,6 +195,13 @@ export async function resolveAuthenticatedDbUser(req, supabaseAdmin) {
         .ilike('email', authUser.email)
         .maybeSingle();
       if (byEmail.data) return byEmail.data;
+
+      return {
+        id: null,
+        unique_id: null,
+        email: authUser.email,
+        full_name: authUser.user_metadata?.full_name || ''
+      };
     }
   } catch {
     return null;
@@ -144,4 +213,67 @@ export function generateGuestUniqueId() {
   const year = new Date().getFullYear();
   const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
   return `TC-GST-${year}-${suffix}`;
+}
+
+export async function requireAuthorizedAdmin(req, supabaseAdmin, {
+  superAdminOnly = false,
+  requiredPermission = null,
+  allowedRoles = []
+} = {}) {
+  const authHeader = String(req.headers.authorization || '');
+  if (!authHeader.startsWith('Bearer ')) {
+    const err = new Error('Authentication required.');
+    err.statusCode = 401;
+    throw err;
+  }
+  const token = authHeader.slice(7).trim();
+  const { data, error } = await supabaseAdmin.auth.getUser(token);
+  if (error || !data?.user) {
+    const err = new Error('Session expired or invalid. Please sign in again.');
+    err.statusCode = 401;
+    throw err;
+  }
+
+  const authUser = data.user;
+  let profileRes = await supabaseAdmin
+    .from('users')
+    .select('id, supabase_auth_id, unique_id, full_name, email, phone, permissions, active, role:roles(name)')
+    .eq('supabase_auth_id', authUser.id)
+    .maybeSingle();
+
+  if (!profileRes.data && authUser.email) {
+    profileRes = await supabaseAdmin
+      .from('users')
+      .select('id, supabase_auth_id, unique_id, full_name, email, phone, permissions, active, role:roles(name)')
+      .ilike('email', authUser.email)
+      .maybeSingle();
+  }
+
+  const profile = profileRes.data;
+  const roleName = profile?.role?.name || '';
+  if (!profile || profile.active === false) {
+    const err = new Error('Active administrator account required.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  const perms = String(profile.permissions || '')
+    .split(',')
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+  const isSuperAdmin = roleName === 'SUPER_ADMIN';
+  const hasAccess = isSuperAdmin
+    || (!superAdminOnly && (
+      (requiredPermission && perms.includes(requiredPermission))
+      || allowedRoles.includes(roleName)
+    ));
+
+  if (!hasAccess) {
+    const err = new Error('You do not have permission for this administrative action.');
+    err.statusCode = 403;
+    throw err;
+  }
+
+  return { ...profile, roleName, permissionsList: perms };
 }

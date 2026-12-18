@@ -475,6 +475,24 @@ export const URGENT_DONATION_REQUIREMENTS = [
   }
 ];
 
+export const DEFAULT_VISION_MISSION = {
+  aboutEyebrow: 'About Our Organisation',
+  aboutHeadline: 'Humanitarian Action Rooted in Accountability',
+  aboutDescription: 'Headquartered in Villuppuram, Tamil Nadu, our platform bridges international humanitarian standards with grassroots institutions—supporting children, women, elderly residents, farmers, and neurodivergent learners.',
+  aboutImageUrl: '/images/thisaigal/thisaigal_women_rights_campaign.jpeg',
+  visionTitle: 'Our Vision',
+  homeVisionText: 'An equitable, self-reliant society where every child and family lives with safety, education, and dignity.',
+  visionStatement: 'An inclusive, self-reliant society where women, children, elderly residents, and marginalized communities live with safety, health, education, and dignity.',
+  missionTitle: 'Our Mission',
+  homeMissionText: 'Deliver verified programmes, vocational incubation, and transparent relief with full community participation.',
+  missionStatement: 'Deliver verified community programmes, operate specialised learning and wellness institutions, and uphold 100% financial transparency.',
+  values: [
+    { id: 'val-1', title: 'Dignity & Safeguarding', desc: 'Child protection, consent-based storytelling, and respectful beneficiary care.' },
+    { id: 'val-2', title: 'Transparency', desc: 'Server-verified transactions, Section 80G compliance, and annual public impact audits.' },
+    { id: 'val-3', title: 'Sustainability', desc: 'Environmental conservation, Women FPO collectives, and long-term skill building.' }
+  ]
+};
+
 export const FAQS = [
   { q: 'Are donations eligible for tax exemption?', a: 'Yes, eligible contributions to ThisaiGal Foundation qualify for 100% income tax exemption under Section 80G.' },
   { q: 'How are donations verified?', a: 'Every transaction is verified server-side via payment gateway signature verification before updating campaign totals.' },

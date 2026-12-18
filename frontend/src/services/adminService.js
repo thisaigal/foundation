@@ -14,27 +14,63 @@ export const adminService = {
     return data;
   },
   async inviteUser(payload) {
-    const { data } = await api.post('/admin/users/invitations', payload);
+    try {
+      const { data } = await api.post('/admin/users/invitations', payload);
+      return data;
+    } catch (err) {
+      if (err?.response?.status === 404 || err?.response?.status === 405) {
+        const { data } = await api.post('/admin/users', payload);
+        return data;
+      }
+      throw err;
+    }
+  },
+  async updateUser(id, payload) {
+    const { data } = await api.patch('/admin/users', { id, ...payload });
+    return data;
+  },
+  async deleteUser(id) {
+    const { data } = await api.delete(`/admin/users?id=${encodeURIComponent(id)}`);
     return data;
   },
   async updateUserAccess(id, payload) {
-    const { data } = await api.patch(`/admin/users/${id}/access`, payload);
-    return data;
+    try {
+      const { data } = await api.patch(`/admin/users/${id}/access`, payload);
+      return data;
+    } catch (err) {
+      if (err?.response?.status === 404 || err?.response?.status === 405) {
+        const { data } = await api.patch('/admin/users', { id, ...payload });
+        return data;
+      }
+      throw err;
+    }
   },
   async listAuditLogs() {
     const { data } = await api.get('/admin/audit-logs');
     return data;
   },
-  async getInitialAdminBootstrapStatus() {
-    const { data } = await api.get('/auth/bootstrap-admin/status');
+  async deleteAuditLog(id) {
+    const { data } = await api.delete(`/admin/audit-logs?id=${encodeURIComponent(id)}`);
     return data;
   },
-  async inviteInitialAdmin(payload) {
-    const { data } = await api.post('/auth/bootstrap-admin', payload);
+  async deleteAuditLogs(ids) {
+    const { data } = await api.delete('/admin/audit-logs', { data: { ids } });
     return data;
   },
   async listDonations() {
     const { data } = await api.get('/admin/donations');
+    return data;
+  },
+  async createDonation(payload) {
+    const { data } = await api.post('/admin/donations', payload);
+    return data;
+  },
+  async updateDonation(id, payload) {
+    const { data } = await api.patch('/admin/donations', { id, ...payload });
+    return data;
+  },
+  async deleteDonation(id) {
+    const { data } = await api.delete(`/admin/donations?id=${encodeURIComponent(id)}`);
     return data;
   },
   async listVolunteers() {

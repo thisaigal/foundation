@@ -80,10 +80,8 @@ public class SecurityConfig {
                             "/api/v1/auth/login",
                             "/api/v1/auth/register/**",
                             "/api/v1/auth/forgot-password",
-                            "/api/v1/auth/reset-password",
-                            "/api/v1/auth/bootstrap-admin"
+                            "/api/v1/auth/reset-password"
                     ).permitAll()
-                    .requestMatchers(HttpMethod.GET, "/api/v1/auth/bootstrap-admin/status").permitAll()
                     .requestMatchers(HttpMethod.GET,
                             "/api/v1/programmes/**",
                             "/api/v1/institutions/**",

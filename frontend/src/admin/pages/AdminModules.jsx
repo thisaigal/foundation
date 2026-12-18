@@ -6,7 +6,9 @@ import StatusBadge from '../../components/common/StatusBadge';
 import { REQUEST_STATUSES } from '../../data/helpData';
 import { URGENT_DONATION_REQUIREMENTS } from '../../data/platformData';
 import { sanitizeImageUrl, sanitizeNavigationLink } from '../../utils/security';
+import { adminService } from '../../services/adminService';
 import { supabaseDataService } from '../../services/supabaseDataService';
+import { downloadPaymentsExcelWorkbook } from '../../utils/adminReportWorkbook';
 
 function SectionHeader({ eyebrow, title, description }) {
   return (
@@ -1134,11 +1136,32 @@ export function AdminUrgentDonations() {
   );
 }
 
+const EMPTY_DONATION_EDIT = {
+  id: null,
+  donorUniqueId: '',
+  donorName: '',
+  donorEmail: '',
+  donorPhone: '',
+  amount: '',
+  frequency: 'ONE_TIME',
+  purpose: 'General Humanitarian Support',
+  campaignId: '',
+  programmeId: '',
+  status: 'SUCCESS',
+  anonymousPublic: false,
+  gatewayOrderId: '',
+  gatewayPaymentId: ''
+};
+
 export function AdminDonations() {
-  const { donations, recordAudit, lookupPaymentsByUniqueId } = useAuth();
+  const { donations, setDonations, campaigns, programmes, recordAudit, lookupPaymentsByUniqueId } = useAuth();
   const [lookupQuery, setLookupQuery] = useState('');
   const [lookupResult, setLookupResult] = useState(null);
   const [lookupError, setLookupError] = useState('');
+  const [editingDonation, setEditingDonation] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+  const [error, setError] = useState('');
 
   const handleLookup = (e) => {
     e.preventDefault();
@@ -1153,13 +1176,135 @@ export function AdminDonations() {
     recordAudit?.('UNIQUE_ID_PAYMENT_LOOKUP', 'Donation', `Checked payment summary for ${result.uniqueId} (${result.fullName}).`);
   };
 
+  const handleSaveDonation = async (e) => {
+    e.preventDefault();
+    if (!editingDonation) return;
+    setError('');
+    setMessage('');
+    setSaving(true);
+    const isNew = !editingDonation.id;
+    try {
+      const payload = {
+        ...editingDonation,
+        amount: Number(editingDonation.amount || 0),
+        campaignId: editingDonation.campaignId ? Number(editingDonation.campaignId) : null,
+        programmeId: editingDonation.programmeId ? Number(editingDonation.programmeId) : null
+      };
+      const saved = isNew
+        ? await adminService.createDonation(payload)
+        : await adminService.updateDonation(editingDonation.id, payload);
+      setDonations((prev) => (isNew
+        ? [saved, ...prev]
+        : prev.map((item) => (String(item.id) === String(saved.id) ? saved : item))));
+      setMessage(isNew ? `Donation record #${saved.id} added.` : `Donation record #${saved.id} updated.`);
+      recordAudit?.(isNew ? 'DONATION_ADDED' : 'DONATION_UPDATED', 'Donation', `${isNew ? 'Created' : 'Updated'} donation #${saved.id} (${saved.donorName}).`);
+      setEditingDonation(null);
+    } catch (saveErr) {
+      setError(saveErr.response?.data?.message || saveErr.message || 'Could not save donation record.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteDonation = async (item) => {
+    if (!window.confirm(`Delete donation #${item.id} (${item.donorName} · ₹${Number(item.amount || 0).toLocaleString('en-IN')})?`)) return;
+    setError('');
+    setMessage('');
+    setSaving(true);
+    try {
+      await adminService.deleteDonation(item.id);
+      setDonations((prev) => prev.filter((d) => String(d.id) !== String(item.id)));
+      if (editingDonation && String(editingDonation.id) === String(item.id)) setEditingDonation(null);
+      setMessage(`Donation #${item.id} deleted.`);
+      recordAudit?.('DONATION_DELETED', 'Donation', `Deleted donation #${item.id} (${item.donorName}).`);
+    } catch (delErr) {
+      setError(delErr.response?.data?.message || delErr.message || 'Could not delete donation record.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <div>
-      <SectionHeader
-        eyebrow="Donations & Finance"
-        title="Donation Management & Unique ID Lookup"
-        description="Review verified donations and look up donor totals using Unique ID, Receipt Number, Order ID, or Email."
-      />
+      <div className="d-flex justify-content-between align-items-end flex-wrap gap-2 mb-3">
+        <SectionHeader
+          eyebrow="Donations & Finance"
+          title="Donation Management, Excel Export & Unique ID Lookup"
+          description="Download full payment details (.xlsx), search donor totals by Unique ID, or add, edit, and delete donation records."
+        />
+        <div className="d-flex flex-wrap gap-2 mb-4">
+          <button
+            type="button"
+            className="btn btn-ngo-primary"
+            onClick={() => downloadPaymentsExcelWorkbook(donations)}
+          >
+            Download Payment Details Excel (.xlsx)
+          </button>
+          <button
+            type="button"
+            className="btn btn-ngo-teal"
+            onClick={() => setEditingDonation({ ...EMPTY_DONATION_EDIT })}
+          >
+            + Add Donation Record
+          </button>
+        </div>
+      </div>
+
+      {message && <div className="alert alert-success py-2 small">{message}</div>}
+      {error && <div className="alert alert-danger py-2 small">{error}</div>}
+
+      {editingDonation && (
+        <form className="card ngo-card p-4 mb-4 border-primary" onSubmit={handleSaveDonation}>
+          <div className="d-flex justify-content-between align-items-center mb-3">
+            <h5 className="fw-bold text-ngo-primary mb-0">
+              {editingDonation.id ? `Edit Donation #${editingDonation.id}` : 'Add Manual / Verified Donation Record'}
+            </h5>
+            <button type="button" className="btn-close" aria-label="Close" onClick={() => setEditingDonation(null)} />
+          </div>
+          <div className="row g-2">
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Donor Full Name *<input className="form-control mt-1" required value={editingDonation.donorName} onChange={(e) => setEditingDonation({ ...editingDonation, donorName: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Donor Email *<input type="email" className="form-control mt-1" required value={editingDonation.donorEmail} onChange={(e) => setEditingDonation({ ...editingDonation, donorEmail: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Donor Phone *<input className="form-control mt-1" required value={editingDonation.donorPhone} onChange={(e) => setEditingDonation({ ...editingDonation, donorPhone: e.target.value })} /></label></div>
+            <div className="col-md-3"><label className="form-label small fw-semibold w-100">Unique Donor ID<input className="form-control mt-1" value={editingDonation.donorUniqueId || ''} onChange={(e) => setEditingDonation({ ...editingDonation, donorUniqueId: e.target.value })} placeholder="Auto-generated if empty" /></label></div>
+            <div className="col-md-3"><label className="form-label small fw-semibold w-100">Amount (₹) *<input type="number" min="1" step="0.01" className="form-control mt-1" required value={editingDonation.amount} onChange={(e) => setEditingDonation({ ...editingDonation, amount: e.target.value })} /></label></div>
+            <div className="col-md-3">
+              <label className="form-label small fw-semibold w-100">Status
+                <select className="form-select mt-1" value={editingDonation.status || 'PENDING'} onChange={(e) => setEditingDonation({ ...editingDonation, status: e.target.value })}>
+                  {['PENDING', 'SUCCESS', 'FAILED', 'REFUNDED'].map((st) => <option key={st} value={st}>{st}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="col-md-3">
+              <label className="form-label small fw-semibold w-100">Campaign (Where)
+                <select className="form-select mt-1" value={editingDonation.campaignId || ''} onChange={(e) => setEditingDonation({ ...editingDonation, campaignId: e.target.value })}>
+                  <option value="">General Fund</option>
+                  {(campaigns || []).map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="col-md-4">
+              <label className="form-label small fw-semibold w-100">Programme (Where)
+                <select className="form-select mt-1" value={editingDonation.programmeId || ''} onChange={(e) => setEditingDonation({ ...editingDonation, programmeId: e.target.value })}>
+                  <option value="">General</option>
+                  {(programmes || []).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Purpose / Cause<input className="form-control mt-1" value={editingDonation.purpose || ''} onChange={(e) => setEditingDonation({ ...editingDonation, purpose: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Gateway Payment ID<input className="form-control mt-1" value={editingDonation.gatewayPaymentId || ''} onChange={(e) => setEditingDonation({ ...editingDonation, gatewayPaymentId: e.target.value })} placeholder="pay_..." /></label></div>
+            <div className="col-12 d-flex justify-content-between align-items-center flex-wrap gap-2 mt-2">
+              <div className="form-check">
+                <input id="adminDonAnon" type="checkbox" className="form-check-input" checked={Boolean(editingDonation.anonymousPublic)} onChange={(e) => setEditingDonation({ ...editingDonation, anonymousPublic: e.target.checked })} />
+                <label htmlFor="adminDonAnon" className="form-check-label small fw-semibold">Anonymous public display</label>
+              </div>
+              <div className="d-flex gap-2">
+                <button type="submit" className="btn btn-ngo-primary btn-sm" disabled={saving}>{saving ? 'Saving…' : editingDonation.id ? 'Save Changes' : 'Add Donation'}</button>
+                <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setEditingDonation(null)}>Cancel</button>
+              </div>
+            </div>
+          </div>
+        </form>
+      )}
 
       <div className="card ngo-card p-4 mb-4">
         <span className="admin-eyebrow mb-1">Donor Payment Investigation</span>
@@ -1197,6 +1342,15 @@ export function AdminDonations() {
                   <div><strong>Total Verified Paid:</strong> <span className="text-success fw-bold fs-6">₹{Number(lookupResult.totalPaid).toLocaleString('en-IN')}</span></div>
                   <div><strong>Pending Amount:</strong> <span className="text-warning fw-semibold">₹{Number(lookupResult.totalPending).toLocaleString('en-IN')}</span></div>
                   <div><strong>Transactions:</strong> {lookupResult.verifiedCount} verified / {lookupResult.totalCount} total</div>
+                  <div className="mt-2">
+                    <button
+                      type="button"
+                      className="btn btn-outline-primary btn-sm"
+                      onClick={() => downloadPaymentsExcelWorkbook(lookupResult.donations || [])}
+                    >
+                      Download Lookup Excel (.xlsx)
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>
@@ -1208,11 +1362,33 @@ export function AdminDonations() {
         columns={[
           { key: 'donorUniqueId', header: 'Unique ID', render: (d) => <code>{d.donorUniqueId || '—'}</code> },
           { key: 'id', header: 'Ref ID' },
-          { key: 'donorName', header: 'Donor', render: (d) => `${d.donorName}${d.anonymousPublic ? ' (Anonymous)' : ''}${d.isGuest ? ' · Guest' : ''}` },
-          { key: 'donorEmail', header: 'Email' },
-          { key: 'donorPhone', header: 'Phone', render: (d) => d.donorPhone || '—' },
+          { key: 'donorName', header: 'Who Paid', render: (d) => <div><div className="fw-semibold">{d.donorName}{d.anonymousPublic ? ' (Anon)' : ''}</div><div className="small text-muted">{d.donorEmail} · {d.donorPhone || '—'}</div></div> },
+          { key: 'purpose', header: 'Where / Cause', render: (d) => <span className="small">{[d.campaign, d.programme, d.purpose].filter(Boolean).join(' · ') || 'General'}</span> },
           { key: 'amount', header: 'Amount', render: (d) => `₹${Number(d.amount).toLocaleString('en-IN')}` },
-          { key: 'status', header: 'Status' }
+          { key: 'status', header: 'Status', render: (d) => <StatusBadge status={d.status} /> },
+          {
+            key: 'actions',
+            header: 'Actions',
+            render: (d) => (
+              <div className="d-flex gap-1">
+                <button
+                  type="button"
+                  className="btn btn-outline-primary btn-sm"
+                  onClick={() => setEditingDonation({ ...EMPTY_DONATION_EDIT, ...d })}
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline-danger btn-sm"
+                  disabled={saving}
+                  onClick={() => handleDeleteDonation(d)}
+                >
+                  Delete
+                </button>
+              </div>
+            )
+          }
         ]}
         rows={donations}
       />
@@ -1223,10 +1399,13 @@ export function AdminDonations() {
 export function AdminVolunteers() {
   const { volunteers, setVolunteers } = useAuth();
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [editing, setEditing] = useState(null);
   const [savingId, setSavingId] = useState(null);
 
   const updateStatus = async (item, status) => {
     setError('');
+    setMessage('');
     setSavingId(item.id);
     try {
       const saved = await supabaseDataService.updateVolunteerStatus(item.id, status);
@@ -1238,12 +1417,33 @@ export function AdminVolunteers() {
     }
   };
 
+  const handleSaveVolunteer = async (e) => {
+    e.preventDefault();
+    if (!editing) return;
+    setError('');
+    setMessage('');
+    setSavingId(editing.id);
+    try {
+      const saved = await supabaseDataService.updateVolunteer(editing);
+      setVolunteers((items) => items.map((entry) => (String(entry.id) === String(saved.id) ? saved : entry)));
+      setEditing(null);
+      setMessage('Volunteer details updated.');
+    } catch (saveError) {
+      setError(saveError.message || 'Could not update volunteer details.');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
   const removeVolunteer = async (item) => {
     setError('');
+    setMessage('');
     setSavingId(item.id);
     try {
       await supabaseDataService.deleteVolunteer(item.id);
       setVolunteers((items) => items.filter((entry) => String(entry.id) !== String(item.id)));
+      if (editing && String(editing.id) === String(item.id)) setEditing(null);
+      setMessage('Volunteer deleted.');
     } catch (deleteError) {
       setError(deleteError.message || 'Could not delete this volunteer application.');
     } finally {
@@ -1256,9 +1456,37 @@ export function AdminVolunteers() {
       <SectionHeader
         eyebrow="Community & Inbox"
         title="Volunteer Applications"
-        description="Review volunteer signups submitted from the Get Involved page, approve or reject applications, or delete spam entries."
+        description="Review volunteer signups, edit details, approve or reject applications, or delete entries."
       />
-      {error && <div className="alert alert-danger py-2">{error}</div>}
+      {message && <div className="alert alert-success py-2 small">{message}</div>}
+      {error && <div className="alert alert-danger py-2 small">{error}</div>}
+      {editing && (
+        <form className="card ngo-card p-4 mb-4 border-primary" onSubmit={handleSaveVolunteer}>
+          <div className="d-flex justify-content-between align-items-center mb-3">
+            <h5 className="fw-bold text-ngo-primary mb-0">Edit Volunteer · {editing.fullName}</h5>
+            <button type="button" className="btn-close" aria-label="Close" onClick={() => setEditing(null)} />
+          </div>
+          <div className="row g-2">
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Full Name *<input className="form-control mt-1" required value={editing.fullName || ''} onChange={(e) => setEditing({ ...editing, fullName: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Email *<input type="email" className="form-control mt-1" required value={editing.email || ''} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Phone<input className="form-control mt-1" value={editing.phone || ''} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></label></div>
+            <div className="col-md-3"><label className="form-label small fw-semibold w-100">City<input className="form-control mt-1" value={editing.city || ''} onChange={(e) => setEditing({ ...editing, city: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Interest<input className="form-control mt-1" value={editing.areaOfInterest || ''} onChange={(e) => setEditing({ ...editing, areaOfInterest: e.target.value })} /></label></div>
+            <div className="col-md-3"><label className="form-label small fw-semibold w-100">Availability<input className="form-control mt-1" value={editing.availability || ''} onChange={(e) => setEditing({ ...editing, availability: e.target.value })} /></label></div>
+            <div className="col-md-2">
+              <label className="form-label small fw-semibold w-100">Status
+                <select className="form-select mt-1" value={editing.status || 'PENDING'} onChange={(e) => setEditing({ ...editing, status: e.target.value })}>
+                  {['PENDING', 'APPROVED', 'REJECTED'].map((st) => <option key={st} value={st}>{st}</option>)}
+                </select>
+              </label>
+            </div>
+          </div>
+          <div className="d-flex gap-2 mt-2">
+            <button type="submit" className="btn btn-ngo-primary btn-sm" disabled={savingId === editing.id}>Save Changes</button>
+            <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setEditing(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
       <DataTable
         columns={[
           { key: 'fullName', header: 'Applicant', render: (v) => <div><div className="fw-semibold">{v.fullName}</div><div className="small text-muted">{v.email} · {v.phone || 'No phone'}</div></div> },
@@ -1269,7 +1497,8 @@ export function AdminVolunteers() {
             key: 'actions',
             header: 'Actions',
             render: (v) => (
-              <div className="d-flex gap-1">
+              <div className="d-flex gap-1 flex-wrap">
+                <button className="btn btn-outline-primary btn-sm" onClick={() => setEditing({ ...v })}>Edit</button>
                 <button className="btn btn-outline-success btn-sm" disabled={savingId === v.id} onClick={() => updateStatus(v, 'APPROVED')}>Approve</button>
                 <button className="btn btn-outline-secondary btn-sm" disabled={savingId === v.id} onClick={() => updateStatus(v, 'REJECTED')}>Reject</button>
                 <button className="btn btn-outline-danger btn-sm" disabled={savingId === v.id} onClick={() => removeVolunteer(v)}>Delete</button>
@@ -1601,10 +1830,33 @@ export function AdminAssistanceRequests() {
     recordAudit
   } = useAuth();
   const [selected, setSelected] = useState(null);
+  const [editingIntake, setEditingIntake] = useState(null);
   const [publishModal, setPublishModal] = useState(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
   const [savingId, setSavingId] = useState(null);
+
+  const handleSaveIntakeEdit = async (e) => {
+    e.preventDefault();
+    if (!editingIntake) return;
+    setError('');
+    setMessage('');
+    setSavingId(editingIntake.id);
+    try {
+      const saved = supabaseDataService.isEnabled()
+        ? await supabaseDataService.updateAssistanceRequest(editingIntake)
+        : editingIntake;
+      setAssistanceRequests((items) => items.map((entry) => (String(entry.id) === String(saved.id) ? saved : entry)));
+      setSelected(saved);
+      setEditingIntake(null);
+      recordAudit?.('ASSISTANCE_UPDATED', 'AssistanceRequest', `Updated application ${saved.referenceNumber || saved.id}.`);
+      setMessage(`Application ${saved.referenceNumber || saved.id} updated.`);
+    } catch (saveError) {
+      setError(saveError.message || 'Could not update application details.');
+    } finally {
+      setSavingId(null);
+    }
+  };
 
   const updateIntakeStatus = async (item, status, note) => {
     setError('');
@@ -1801,11 +2053,31 @@ export function AdminAssistanceRequests() {
             <div className="col-md-6"><strong>Type of Help Required:</strong> {selected.helpType || '—'}</div>
           </div>
           <div className="d-flex flex-wrap gap-2">
+            <button className="btn btn-outline-primary btn-sm" onClick={() => setEditingIntake({ ...selected })}>Edit Details</button>
             <button className="btn btn-outline-secondary btn-sm" disabled={savingId === selected.id} onClick={() => updateIntakeStatus(selected, 'UNDER_REVIEW', 'Reviewed by trust coordinator.')}>Mark Under Review</button>
             <button className="btn btn-outline-success btn-sm" disabled={savingId === selected.id} onClick={() => updateIntakeStatus(selected, 'VERIFIED', 'Accepted by trust team (kept private).')}>Accept (Private Only)</button>
             <button className="btn btn-ngo-primary btn-sm" disabled={savingId === selected.id} onClick={() => openPublishToUrgent(selected)}>Accept &amp; Add to Urgent Cards</button>
             <button className="btn btn-outline-danger btn-sm" disabled={savingId === selected.id} onClick={() => updateIntakeStatus(selected, 'REJECTED', 'Closed after verification review.')}>Reject</button>
           </div>
+          {editingIntake && String(editingIntake.id) === String(selected.id) && (
+            <form className="mt-3 pt-3 border-top" onSubmit={handleSaveIntakeEdit}>
+              <div className="row g-2">
+                <div className="col-md-4"><label className="form-label small fw-semibold w-100">Full Name *<input className="form-control mt-1" required value={editingIntake.fullName || ''} onChange={(e) => setEditingIntake({ ...editingIntake, fullName: e.target.value })} /></label></div>
+                <div className="col-md-4"><label className="form-label small fw-semibold w-100">Phone<input className="form-control mt-1" value={editingIntake.phone || ''} onChange={(e) => setEditingIntake({ ...editingIntake, phone: e.target.value })} /></label></div>
+                <div className="col-md-4"><label className="form-label small fw-semibold w-100">Email<input type="email" className="form-control mt-1" value={editingIntake.email || ''} onChange={(e) => setEditingIntake({ ...editingIntake, email: e.target.value })} /></label></div>
+                <div className="col-md-4"><label className="form-label small fw-semibold w-100">District<input className="form-control mt-1" value={editingIntake.district || ''} onChange={(e) => setEditingIntake({ ...editingIntake, district: e.target.value })} /></label></div>
+                <div className="col-md-4"><label className="form-label small fw-semibold w-100">Category<input className="form-control mt-1" value={editingIntake.category || ''} onChange={(e) => setEditingIntake({ ...editingIntake, category: e.target.value })} /></label></div>
+                <div className="col-md-4"><label className="form-label small fw-semibold w-100">Required Amount (₹)<input type="number" min="0" className="form-control mt-1" value={editingIntake.amount ?? 0} onChange={(e) => setEditingIntake({ ...editingIntake, amount: e.target.value })} /></label></div>
+                <div className="col-md-6"><label className="form-label small fw-semibold w-100">Private Address<input className="form-control mt-1" value={editingIntake.address || ''} onChange={(e) => setEditingIntake({ ...editingIntake, address: e.target.value })} /></label></div>
+                <div className="col-md-6"><label className="form-label small fw-semibold w-100">Type of Help Required<input className="form-control mt-1" value={editingIntake.helpType || ''} onChange={(e) => setEditingIntake({ ...editingIntake, helpType: e.target.value })} /></label></div>
+                <div className="col-12"><label className="form-label small fw-semibold w-100">Situation<textarea rows="2" className="form-control mt-1" value={editingIntake.situation || ''} onChange={(e) => setEditingIntake({ ...editingIntake, situation: e.target.value })} /></label></div>
+              </div>
+              <div className="d-flex gap-2 mt-2">
+                <button type="submit" className="btn btn-ngo-primary btn-sm" disabled={savingId === editingIntake.id}>Save Application Changes</button>
+                <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setEditingIntake(null)}>Cancel</button>
+              </div>
+            </form>
+          )}
         </div>
       )}
 
@@ -1855,10 +2127,13 @@ export function AdminAssistanceRequests() {
 export function AdminPartnerships() {
   const { partnerships, setPartnerships } = useAuth();
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [editing, setEditing] = useState(null);
   const [savingId, setSavingId] = useState(null);
 
   const changeStatus = async (item, status) => {
     setError('');
+    setMessage('');
     setSavingId(item.id);
     try {
       const saved = await supabaseDataService.updatePartnershipStatus(item.id, status);
@@ -1870,12 +2145,33 @@ export function AdminPartnerships() {
     }
   };
 
+  const handleSave = async (e) => {
+    e.preventDefault();
+    if (!editing) return;
+    setError('');
+    setMessage('');
+    setSavingId(editing.id);
+    try {
+      const saved = await supabaseDataService.updatePartnership(editing);
+      setPartnerships((list) => list.map((p) => (String(p.id) === String(saved.id) ? saved : p)));
+      setEditing(null);
+      setMessage('Partnership record updated.');
+    } catch (err) {
+      setError(err.message || 'Could not update partnership record.');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
   const remove = async (id) => {
     setError('');
+    setMessage('');
     setSavingId(id);
     try {
       await supabaseDataService.deletePartnership(id);
       setPartnerships((list) => list.filter((p) => String(p.id) !== String(id)));
+      if (editing && String(editing.id) === String(id)) setEditing(null);
+      setMessage('Partnership deleted.');
     } catch (err) {
       setError(err.message || 'Could not delete partnership enquiry.');
     } finally {
@@ -1885,8 +2181,36 @@ export function AdminPartnerships() {
 
   return (
     <div>
-      <SectionHeader eyebrow="Community & Inbox" title="CSR & Institutional Partnerships" description="Review partnership proposals submitted from the Partnerships page." />
+      <SectionHeader eyebrow="Community & Inbox" title="CSR & Institutional Partnerships" description="Review, edit, update status, or delete partnership proposals submitted from the Partnerships page." />
+      {message && <div className="alert alert-success py-2 small">{message}</div>}
       {error && <div className="alert alert-danger py-2">{error}</div>}
+      {editing && (
+        <form className="card ngo-card p-4 mb-4 border-primary" onSubmit={handleSave}>
+          <div className="d-flex justify-content-between align-items-center mb-3">
+            <h5 className="fw-bold text-ngo-primary mb-0">Edit Partnership · {editing.organisationName}</h5>
+            <button type="button" className="btn-close" aria-label="Close" onClick={() => setEditing(null)} />
+          </div>
+          <div className="row g-2">
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Organisation *<input className="form-control mt-1" required value={editing.organisationName || ''} onChange={(e) => setEditing({ ...editing, organisationName: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Contact Person *<input className="form-control mt-1" required value={editing.contactPerson || ''} onChange={(e) => setEditing({ ...editing, contactPerson: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Email *<input type="email" className="form-control mt-1" required value={editing.contactEmail || ''} onChange={(e) => setEditing({ ...editing, contactEmail: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Phone<input className="form-control mt-1" value={editing.contactPhone || ''} onChange={(e) => setEditing({ ...editing, contactPhone: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Partnership Type<input className="form-control mt-1" value={editing.partnershipType || ''} onChange={(e) => setEditing({ ...editing, partnershipType: e.target.value })} /></label></div>
+            <div className="col-md-4">
+              <label className="form-label small fw-semibold w-100">Status
+                <select className="form-select mt-1" value={editing.status || 'NEW'} onChange={(e) => setEditing({ ...editing, status: e.target.value })}>
+                  {['NEW', 'REVIEWED', 'APPROVED', 'CLOSED'].map((st) => <option key={st}>{st}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="col-12"><label className="form-label small fw-semibold w-100">Proposal Summary<textarea rows="2" className="form-control mt-1" value={editing.proposalSummary || ''} onChange={(e) => setEditing({ ...editing, proposalSummary: e.target.value })} /></label></div>
+          </div>
+          <div className="d-flex gap-2 mt-2">
+            <button type="submit" className="btn btn-ngo-primary btn-sm" disabled={savingId === editing.id}>Save Changes</button>
+            <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setEditing(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
       <DataTable
         columns={[
           { key: 'organisationName', header: 'Organisation', render: (p) => <div><div className="fw-semibold">{p.organisationName}</div><div className="small text-muted">{p.partnershipType}</div></div> },
@@ -1897,7 +2221,8 @@ export function AdminPartnerships() {
             key: 'actions',
             header: 'Actions',
             render: (p) => (
-              <div className="d-flex gap-1">
+              <div className="d-flex gap-1 flex-wrap">
+                <button className="btn btn-outline-primary btn-sm" onClick={() => setEditing({ ...p })}>Edit</button>
                 <select className="form-select form-select-sm" style={{ width: 'auto' }} value={p.status} disabled={savingId === p.id} onChange={(e) => changeStatus(p, e.target.value)}>
                   {['NEW', 'REVIEWED', 'APPROVED', 'CLOSED'].map((st) => <option key={st}>{st}</option>)}
                 </select>
@@ -1915,10 +2240,13 @@ export function AdminPartnerships() {
 export function AdminEnquiries() {
   const { enquiries, setEnquiries } = useAuth();
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [editing, setEditing] = useState(null);
   const [savingId, setSavingId] = useState(null);
 
   const changeStatus = async (item, status) => {
     setError('');
+    setMessage('');
     setSavingId(item.id);
     try {
       const saved = await supabaseDataService.updateContactMessageStatus(item.id, status);
@@ -1930,12 +2258,33 @@ export function AdminEnquiries() {
     }
   };
 
+  const handleSave = async (e) => {
+    e.preventDefault();
+    if (!editing) return;
+    setError('');
+    setMessage('');
+    setSavingId(editing.id);
+    try {
+      const saved = await supabaseDataService.updateContactMessage(editing);
+      setEnquiries((list) => list.map((item) => (String(item.id) === String(saved.id) ? saved : item)));
+      setEditing(null);
+      setMessage('Enquiry updated.');
+    } catch (err) {
+      setError(err.message || 'Could not update enquiry.');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
   const remove = async (id) => {
     setError('');
+    setMessage('');
     setSavingId(id);
     try {
       await supabaseDataService.deleteContactMessage(id);
       setEnquiries((list) => list.filter((e) => String(e.id) !== String(id)));
+      if (editing && String(editing.id) === String(id)) setEditing(null);
+      setMessage('Enquiry deleted.');
     } catch (err) {
       setError(err.message || 'Could not delete enquiry.');
     } finally {
@@ -1945,8 +2294,35 @@ export function AdminEnquiries() {
 
   return (
     <div>
-      <SectionHeader eyebrow="Community & Inbox" title="Contact Enquiries" description="Read and manage messages submitted through the public Contact Us form." />
+      <SectionHeader eyebrow="Community & Inbox" title="Contact Enquiries" description="Read, edit, update status, or delete messages submitted through the public Contact Us form." />
+      {message && <div className="alert alert-success py-2 small">{message}</div>}
       {error && <div className="alert alert-danger py-2">{error}</div>}
+      {editing && (
+        <form className="card ngo-card p-4 mb-4 border-primary" onSubmit={handleSave}>
+          <div className="d-flex justify-content-between align-items-center mb-3">
+            <h5 className="fw-bold text-ngo-primary mb-0">Edit Enquiry · {editing.name}</h5>
+            <button type="button" className="btn-close" aria-label="Close" onClick={() => setEditing(null)} />
+          </div>
+          <div className="row g-2">
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Sender Name *<input className="form-control mt-1" required value={editing.name || ''} onChange={(e) => setEditing({ ...editing, name: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Email *<input type="email" className="form-control mt-1" required value={editing.email || ''} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Phone<input className="form-control mt-1" value={editing.phone || ''} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></label></div>
+            <div className="col-md-8"><label className="form-label small fw-semibold w-100">Subject<input className="form-control mt-1" value={editing.subject || ''} onChange={(e) => setEditing({ ...editing, subject: e.target.value })} /></label></div>
+            <div className="col-md-4">
+              <label className="form-label small fw-semibold w-100">Status
+                <select className="form-select mt-1" value={editing.status || 'UNREAD'} onChange={(e) => setEditing({ ...editing, status: e.target.value })}>
+                  {['UNREAD', 'REPLIED', 'CLOSED'].map((st) => <option key={st}>{st}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="col-12"><label className="form-label small fw-semibold w-100">Message *<textarea rows="2" className="form-control mt-1" required value={editing.message || ''} onChange={(e) => setEditing({ ...editing, message: e.target.value })} /></label></div>
+          </div>
+          <div className="d-flex gap-2 mt-2">
+            <button type="submit" className="btn btn-ngo-primary btn-sm" disabled={savingId === editing.id}>Save Changes</button>
+            <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setEditing(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
       <DataTable
         columns={[
           { key: 'name', header: 'Sender', render: (e) => <div><div className="fw-semibold">{e.name}</div><div className="small text-muted">{e.email}{e.phone ? ` · ${e.phone}` : ''}</div></div> },
@@ -1956,7 +2332,8 @@ export function AdminEnquiries() {
             key: 'actions',
             header: 'Actions',
             render: (e) => (
-              <div className="d-flex gap-1">
+              <div className="d-flex gap-1 flex-wrap">
+                <button className="btn btn-outline-secondary btn-sm" onClick={() => setEditing({ ...e })}>Edit</button>
                 <button className="btn btn-outline-primary btn-sm" disabled={savingId === e.id} onClick={() => changeStatus(e, e.status === 'REPLIED' ? 'UNREAD' : 'REPLIED')}>
                   {e.status === 'REPLIED' ? 'Mark Unread' : 'Mark Replied'}
                 </button>
@@ -1974,31 +2351,55 @@ export function AdminEnquiries() {
 export function AdminSubscribers() {
   const { subscribers, setSubscribers } = useAuth();
   const [error, setError] = useState('');
-  const [deletingId, setDeletingId] = useState(null);
+  const [savingId, setSavingId] = useState(null);
+
+  const toggleActive = async (item) => {
+    setError('');
+    setSavingId(item.id);
+    try {
+      const saved = await supabaseDataService.updateSubscriberStatus(item.id, item.active === false);
+      setSubscribers((list) => list.map((s) => (String(s.id) === String(saved.id) ? saved : s)));
+    } catch (err) {
+      setError(err.message || 'Could not update subscriber status.');
+    } finally {
+      setSavingId(null);
+    }
+  };
 
   const remove = async (id) => {
     setError('');
-    setDeletingId(id);
+    setSavingId(id);
     try {
       await supabaseDataService.deleteSubscriber(id);
       setSubscribers((list) => list.filter((s) => String(s.id) !== String(id)));
     } catch (err) {
       setError(err.message || 'Could not remove subscriber.');
     } finally {
-      setDeletingId(null);
+      setSavingId(null);
     }
   };
 
   return (
     <div>
-      <SectionHeader eyebrow="Community & Inbox" title="Newsletter Subscribers" description="Email addresses subscribed from the Homepage newsletter form." />
+      <SectionHeader eyebrow="Community & Inbox" title="Newsletter Subscribers" description="Manage subscriber status or remove email addresses subscribed from the Homepage newsletter form." />
       {error && <div className="alert alert-danger py-2">{error}</div>}
       <DataTable
         columns={[
           { key: 'email', header: 'Email' },
-          { key: 'active', header: 'Status', render: (s) => <span className={`badge ${s.active !== false ? 'bg-success' : 'bg-secondary'}`}>{s.active !== false ? 'Subscribed' : 'Inactive'}</span> },
+          { key: 'active', header: 'Status', render: (s) => <span className={`badge ${s.active !== false ? 'bg-success' : 'bg-secondary'}`}>{s.active !== false ? 'Subscribed' : 'Paused'}</span> },
           { key: 'subscribedAt', header: 'Subscribed On', render: (s) => (s.subscribedAt ? String(s.subscribedAt).slice(0, 10) : '—') },
-          { key: 'actions', header: 'Actions', render: (s) => <button className="btn btn-outline-danger btn-sm" disabled={deletingId === s.id} onClick={() => remove(s.id)}>Delete</button> }
+          {
+            key: 'actions',
+            header: 'Actions',
+            render: (s) => (
+              <div className="d-flex gap-1">
+                <button className="btn btn-outline-primary btn-sm" disabled={savingId === s.id} onClick={() => toggleActive(s)}>
+                  {s.active !== false ? 'Pause' : 'Activate'}
+                </button>
+                <button className="btn btn-outline-danger btn-sm" disabled={savingId === s.id} onClick={() => remove(s.id)}>Delete</button>
+              </div>
+            )
+          }
         ]}
         rows={subscribers}
       />
@@ -2009,16 +2410,40 @@ export function AdminSubscribers() {
 export function AdminContributions() {
   const { contributions, setContributions } = useAuth();
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [editing, setEditing] = useState(null);
   const [savingId, setSavingId] = useState(null);
 
   const updateStatus = async (item, status) => {
     setError('');
+    setMessage('');
     setSavingId(item.id);
     try {
       const saved = supabaseDataService.isEnabled()
         ? await supabaseDataService.updateContributionStatus(item.id, status)
         : { ...item, status };
       setContributions((list) => list.map((c) => (String(c.id) === String(item.id) ? saved : c)));
+      setMessage('Help pledge status updated.');
+    } catch (err) {
+      setError(err.message || 'Could not update contribution pledge.');
+    } finally {
+      setSavingId(null);
+    }
+  };
+
+  const handleSaveContribution = async (e) => {
+    e.preventDefault();
+    if (!editing) return;
+    setError('');
+    setMessage('');
+    setSavingId(editing.id);
+    try {
+      const saved = supabaseDataService.isEnabled()
+        ? await supabaseDataService.updateContribution(editing)
+        : editing;
+      setContributions((list) => list.map((c) => (String(c.id) === String(saved.id) ? saved : c)));
+      setEditing(null);
+      setMessage('Help pledge updated.');
     } catch (err) {
       setError(err.message || 'Could not update contribution pledge.');
     } finally {
@@ -2028,12 +2453,15 @@ export function AdminContributions() {
 
   const remove = async (id) => {
     setError('');
+    setMessage('');
     setSavingId(id);
     try {
       if (supabaseDataService.isEnabled()) {
         await supabaseDataService.deleteContribution(id);
       }
       setContributions((list) => list.filter((c) => String(c.id) !== String(id)));
+      if (editing && String(editing.id) === String(id)) setEditing(null);
+      setMessage('Help pledge deleted.');
     } catch (err) {
       setError(err.message || 'Could not delete contribution pledge.');
     } finally {
@@ -2043,8 +2471,36 @@ export function AdminContributions() {
 
   return (
     <div>
-      <SectionHeader eyebrow="Urgent Aid · Help Pledges" title="Willingness-to-Help Pledges" description="Review offers submitted via the 'I want to help' form on public Help Request pages." />
+      <SectionHeader eyebrow="Urgent Aid · Help Pledges" title="Willingness-to-Help Pledges" description="Review, edit, verify, or delete offers submitted via the 'I want to help' form on public Help Request pages." />
+      {message && <div className="alert alert-success py-2 small">{message}</div>}
       {error && <div className="alert alert-danger py-2">{error}</div>}
+      {editing && (
+        <form className="card ngo-card p-4 mb-4 border-primary" onSubmit={handleSaveContribution}>
+          <div className="d-flex justify-content-between align-items-center mb-3">
+            <h5 className="fw-bold text-ngo-primary mb-0">Edit Help Pledge</h5>
+            <button type="button" className="btn-close" aria-label="Close" onClick={() => setEditing(null)} />
+          </div>
+          <div className="row g-2">
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Supporter Name *<input className="form-control mt-1" required value={editing.donorName || ''} onChange={(e) => setEditing({ ...editing, donorName: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Email *<input type="email" className="form-control mt-1" required value={editing.email || ''} onChange={(e) => setEditing({ ...editing, email: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Phone<input className="form-control mt-1" value={editing.phone || ''} onChange={(e) => setEditing({ ...editing, phone: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Support Type<input className="form-control mt-1" value={editing.type || editing.supportType || ''} onChange={(e) => setEditing({ ...editing, type: e.target.value, supportType: e.target.value })} /></label></div>
+            <div className="col-md-4"><label className="form-label small fw-semibold w-100">Pledged Amount (₹)<input type="number" min="0" className="form-control mt-1" value={editing.amount ?? editing.pledgedAmount ?? 0} onChange={(e) => setEditing({ ...editing, amount: e.target.value, pledgedAmount: e.target.value })} /></label></div>
+            <div className="col-md-4">
+              <label className="form-label small fw-semibold w-100">Status
+                <select className="form-select mt-1" value={editing.status || 'PENDING_VERIFICATION'} onChange={(e) => setEditing({ ...editing, status: e.target.value })}>
+                  {['PENDING_VERIFICATION', 'VERIFIED', 'COMPLETED', 'CANCELLED'].map((st) => <option key={st} value={st}>{st}</option>)}
+                </select>
+              </label>
+            </div>
+            <div className="col-12"><label className="form-label small fw-semibold w-100">Message<textarea rows="2" className="form-control mt-1" value={editing.message || ''} onChange={(e) => setEditing({ ...editing, message: e.target.value })} /></label></div>
+          </div>
+          <div className="d-flex gap-2 mt-2">
+            <button type="submit" className="btn btn-ngo-primary btn-sm" disabled={savingId === editing.id}>Save Pledge Changes</button>
+            <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setEditing(null)}>Cancel</button>
+          </div>
+        </form>
+      )}
       <DataTable
         columns={[
           { key: 'donorName', header: 'Supporter', render: (c) => <div><div className="fw-semibold">{c.donorName}{c.anonymousPublic ? ' (Anon)' : ''}</div><div className="small text-muted">{c.email}{c.phone ? ` · ${c.phone}` : ''}</div></div> },
@@ -2056,6 +2512,7 @@ export function AdminContributions() {
             header: 'Actions',
             render: (c) => (
               <div className="d-flex gap-1">
+                <button className="btn btn-outline-primary btn-sm" onClick={() => setEditing({ ...c })}>Edit</button>
                 <button className="btn btn-outline-success btn-sm" disabled={savingId === c.id} onClick={() => updateStatus(c, 'VERIFIED')}>Verify</button>
                 <button className="btn btn-outline-danger btn-sm" disabled={savingId === c.id} onClick={() => remove(c.id)}>Delete</button>
               </div>

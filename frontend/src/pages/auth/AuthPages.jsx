@@ -108,7 +108,8 @@ export function DonorRegisterPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const redirectTarget = params.get('redirect');
-  const [form, setForm] = useState({ fullName: '', email: '', phone: '', password: '', confirmPassword: '' });
+  const [formStartedAt] = useState(() => Date.now());
+  const [form, setForm] = useState({ fullName: '', email: '', phone: '', password: '', confirmPassword: '', website: '' });
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -141,7 +142,7 @@ export function DonorRegisterPage() {
 
     setSubmitting(true);
     try {
-      const res = await registerAccount({ ...form, role: ROLES.DONOR });
+      const res = await registerAccount({ ...form, role: ROLES.DONOR, formStartedAt });
       if (res?.requiresEmailConfirmation) {
         setNotice(res.message);
         return;
@@ -173,6 +174,11 @@ export function DonorRegisterPage() {
         <div className="mb-3">
           <label className="form-label fw-semibold">Full Name *</label>
           <input className="form-control" required value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
+        </div>
+        <div aria-hidden="true" style={{ position: 'absolute', left: '-9999px', opacity: 0, pointerEvents: 'none' }}>
+          <label>Website
+            <input tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
+          </label>
         </div>
         <div className="row g-3 mb-3">
           <div className="col-md-6">
@@ -212,6 +218,7 @@ export function ApplicantRegisterPage() {
   const { registerAccount } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
+  const [formStartedAt] = useState(() => Date.now());
   const [form, setForm] = useState({
     fullName: params.get('name') || '',
     email: params.get('email') || '',
@@ -219,7 +226,8 @@ export function ApplicantRegisterPage() {
     password: '',
     confirmPassword: '',
     linkReference: params.get('ref') || '',
-    linkContact: params.get('code') || ''
+    linkContact: params.get('code') || '',
+    website: ''
   });
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -253,7 +261,7 @@ export function ApplicantRegisterPage() {
 
     setSubmitting(true);
     try {
-      const res = await registerAccount({ ...form, role: ROLES.ASSISTANCE_APPLICANT });
+      const res = await registerAccount({ ...form, role: ROLES.ASSISTANCE_APPLICANT, formStartedAt });
       if (res?.requiresEmailConfirmation) {
         setNotice(res.message);
         return;
@@ -281,6 +289,11 @@ export function ApplicantRegisterPage() {
         <div className="mb-3">
           <label className="form-label fw-semibold">Full Name *</label>
           <input className="form-control" required value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
+        </div>
+        <div aria-hidden="true" style={{ position: 'absolute', left: '-9999px', opacity: 0, pointerEvents: 'none' }}>
+          <label>Website
+            <input tabIndex={-1} autoComplete="off" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
+          </label>
         </div>
         <div className="row g-3 mb-3">
           <div className="col-md-6">

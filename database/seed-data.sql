@@ -7,9 +7,8 @@ INSERT INTO roles (name) VALUES
   ('VOLUNTEER_MANAGER'),
   ('PARTNERSHIP_MANAGER');
 
--- Default demo Super Admin (BCrypt hash for: Admin@2026)
-INSERT INTO users (full_name, email, password_hash, role_id, active)
-VALUES ('Platform Super Admin', 'admin@ngoplatform.org', '$2a$10$N9qo8uLOickgx2ZMRZoMyeIjZAgcfl7p92ldGxad68LJZdL17lhWy', 1, TRUE);
+-- Privileged accounts must be created via Supabase Auth invitations or admin-supabase-setup.sql.
+-- Default demo credentials have been intentionally removed for production safety.
 
 INSERT INTO institutions (code, slug, name, tagline, introduction, mission_objectives, services, activities, contact_email, location) VALUES
   ('CEDIS', 'cedis', 'Centre for Entrepreneurship Development & Incubation Support', 'Empowering grassroots founders and women entrepreneurs', 'CEDIS equips aspiring rural and urban entrepreneurs with business incubation, mentorship, and market-linkage support.', 'Build sustainable micro-enterprises and women-led collectives.', 'Business Incubation, Micro-Enterprise Mentoring, FPO & Market Linkage', 'Entrepreneurship Bootcamps, Women FPO Packaging Workshops', 'cedis@ngoplatform.org', 'Villuppuram, Tamil Nadu'),

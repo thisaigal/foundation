@@ -495,8 +495,9 @@ LANGUAGE sql
 STABLE
 AS $$
   SELECT COALESCE(
+    (auth.jwt()->>'email_confirmed_at') IS NOT NULL,
+    (auth.jwt()->'app_metadata'->>'email_verified')::boolean,
     (auth.jwt()->>'email_verified')::boolean,
-    (auth.jwt()->'user_metadata'->>'email_verified')::boolean,
     FALSE
   );
 $$;

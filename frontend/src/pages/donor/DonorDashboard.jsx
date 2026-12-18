@@ -1,13 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 
 const money = (value) => `₹${Number(value || 0).toLocaleString('en-IN')}`;
 
 export default function DonorDashboard() {
-  const { user, donations, contributions, requests } = useAuth();
+  const { user, donations, contributions, requests, refreshMyDonations } = useAuth();
   const [selectedReceipt, setSelectedReceipt] = useState(null);
   const [copiedId, setCopiedId] = useState(false);
+
+  useEffect(() => {
+    if (user?.email) {
+      refreshMyDonations?.(user.email).catch(() => {});
+    }
+  }, [user?.email]);
 
   const myDonations = donations.filter((d) => (
     d.donorUserId === user?.id

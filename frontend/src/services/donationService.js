@@ -13,8 +13,8 @@ export const donationService = {
       throw err;
     }
   },
-  async createPaymentOrder(donationId) {
-    const { data } = await api.post('/payments/create', { donationId }, { timeout: 30000 });
+  async createPaymentOrder(donationId, checkoutToken = '') {
+    const { data } = await api.post('/payments/create', { donationId, checkoutToken }, { timeout: 30000 });
     return data;
   },
   async verifyPayment(payload) {

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { BANNER_POSTERS, URGENT_DONATION_REQUIREMENTS } from '../../data/platformData';
+import { BANNER_POSTERS, DEFAULT_VISION_MISSION, URGENT_DONATION_REQUIREMENTS } from '../../data/platformData';
 import { sanitizeImageUrl, sanitizeNavigationLink } from '../../utils/security';
 import { supabaseDataService } from '../../services/supabaseDataService';
 import ImageInput from '../components/ImageInput';
@@ -115,17 +115,24 @@ export default function AdminContent() {
   const [draft, setDraft] = useState(null);
   const [posterDraft, setPosterDraft] = useState(null);
   const [urgentDraft, setUrgentDraft] = useState(null);
+  const [visionDraft, setVisionDraft] = useState(null);
+  const [valueDraft, setValueDraft] = useState({ id: '', title: '', desc: '' });
   const [saving, setSaving] = useState(false);
   const [rotationSeconds, setRotationSeconds] = useState(auth.homeBanner?.rotationSeconds || 3);
   const [autoRotate, setAutoRotate] = useState(auth.homeBanner?.autoRotate !== false);
 
   const orderedPosters = [...(auth.bannerPosters || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const urgentCards = auth.urgentDonations || [];
+  const currentVisionMission = { ...DEFAULT_VISION_MISSION, ...(auth.visionMission || {}) };
 
   useEffect(() => {
     setRotationSeconds(auth.homeBanner?.rotationSeconds || 3);
     setAutoRotate(auth.homeBanner?.autoRotate !== false);
   }, [auth.homeBanner]);
+
+  useEffect(() => {
+    setVisionDraft({ ...DEFAULT_VISION_MISSION, ...(auth.visionMission || {}) });
+  }, [auth.visionMission]);
 
   const notify = (text) => {
     setError('');
@@ -137,6 +144,9 @@ export default function AdminContent() {
     setDraft(null);
     setPosterDraft(null);
     setUrgentDraft(null);
+    if (key === 'vision') {
+      setVisionDraft({ ...DEFAULT_VISION_MISSION, ...(auth.visionMission || {}) });
+    }
     setError('');
   };
 
@@ -344,6 +354,61 @@ export default function AdminContent() {
     }
   };
 
+  const persistVisionMission = async (nextData, successText = 'Vision, Mission & Values updated on website.') => {
+    setSaving(true);
+    setError('');
+    try {
+      const payload = {
+        ...DEFAULT_VISION_MISSION,
+        ...nextData,
+        aboutImageUrl: sanitizeImageUrl(nextData.aboutImageUrl, DEFAULT_VISION_MISSION.aboutImageUrl),
+        values: Array.isArray(nextData.values) ? nextData.values : DEFAULT_VISION_MISSION.values
+      };
+      const saved = await supabaseDataService.saveSiteSetting('vision_mission', payload);
+      const merged = { ...DEFAULT_VISION_MISSION, ...(saved && typeof saved === 'object' ? saved : payload) };
+      auth.setVisionMission(merged);
+      setVisionDraft(merged);
+      auth.recordAudit?.('VISION_MISSION_UPDATED', 'SiteSettings', 'Updated homepage and About page Vision, Mission & Values.');
+      notify(successText);
+    } catch (saveError) {
+      setError(saveError.message || 'Could not save Vision & Mission.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveVisionMissionForm = async (e) => {
+    e.preventDefault();
+    await persistVisionMission(visionDraft || currentVisionMission);
+  };
+
+  const saveValueItem = async (e) => {
+    e.preventDefault();
+    if (!valueDraft.title.trim() || !valueDraft.desc.trim()) {
+      setError('Please enter both a value title and description.');
+      return;
+    }
+    const base = visionDraft || currentVisionMission;
+    const existingValues = Array.isArray(base.values) ? base.values : [];
+    const nextItem = {
+      id: valueDraft.id || `val-${Date.now()}`,
+      title: valueDraft.title.trim(),
+      desc: valueDraft.desc.trim()
+    };
+    const nextValues = valueDraft.id
+      ? existingValues.map((v, idx) => ((v.id || `idx-${idx}`) === valueDraft.id ? nextItem : v))
+      : [...existingValues, nextItem];
+    setValueDraft({ id: '', title: '', desc: '' });
+    await persistVisionMission({ ...base, values: nextValues }, valueDraft.id ? 'Core value updated.' : 'Core value added.');
+  };
+
+  const deleteValueItem = async (targetKey) => {
+    const base = visionDraft || currentVisionMission;
+    const existingValues = Array.isArray(base.values) ? base.values : [];
+    const nextValues = existingValues.filter((v, idx) => (v.id || `idx-${idx}`) !== targetKey);
+    await persistVisionMission({ ...base, values: nextValues }, 'Core value deleted.');
+  };
+
   const saveRotationSettings = async (e) => {
     e.preventDefault();
     const safeSeconds = Math.max(1, Math.min(30, Number(rotationSeconds) || 3));
@@ -477,6 +542,9 @@ export default function AdminContent() {
         </button>
         <button type="button" className={`btn ${active === 'banner' ? 'btn-ngo-primary' : 'btn-outline-secondary'}`} onClick={() => switchTab('banner')}>
           Homepage hero text
+        </button>
+        <button type="button" className={`btn ${active === 'vision' ? 'btn-ngo-primary' : 'btn-outline-secondary'}`} onClick={() => switchTab('vision')}>
+          Vision, Mission &amp; Values
         </button>
         <button type="button" className={`btn ${active === 'urgent' ? 'btn-ngo-primary' : 'btn-outline-secondary'}`} onClick={() => switchTab('urgent')}>
           Urgent Donation cards ({urgentCards.length})
@@ -635,6 +703,173 @@ export default function AdminContent() {
             </div>
             <button type="submit" className="btn btn-ngo-primary mt-2" disabled={saving}>Save banner</button>
           </form>
+        </div>
+      )}
+
+      {active === 'vision' && (
+        <div className="row g-4">
+          <div className="col-lg-7">
+            <form className="card ngo-card p-4" onSubmit={saveVisionMissionForm}>
+              <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                <div>
+                  <h4 className="fw-bold text-ngo-primary mb-0">Vision, Mission &amp; Organisation Intro</h4>
+                  <div className="small text-muted">Changes appear immediately on Homepage and /about/vision-mission.</div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-outline-secondary btn-sm"
+                  disabled={saving}
+                  onClick={() => persistVisionMission(DEFAULT_VISION_MISSION, 'Default Vision & Mission restored.')}
+                >
+                  Reset defaults
+                </button>
+              </div>
+              <div className="row g-3">
+                <div className="col-md-6">
+                  <Field
+                    label="About Section Eyebrow"
+                    value={(visionDraft || currentVisionMission).aboutEyebrow || ''}
+                    onChange={(e) => setVisionDraft({ ...(visionDraft || currentVisionMission), aboutEyebrow: e.target.value })}
+                  />
+                </div>
+                <div className="col-md-6">
+                  <ImageInput
+                    label="Homepage About Photo"
+                    value={(visionDraft || currentVisionMission).aboutImageUrl || ''}
+                    onChange={(url) => setVisionDraft({ ...(visionDraft || currentVisionMission), aboutImageUrl: url })}
+                    onError={setError}
+                    previewHeight={100}
+                  />
+                </div>
+                <div className="col-12">
+                  <Field
+                    label="Organisation Headline"
+                    value={(visionDraft || currentVisionMission).aboutHeadline || ''}
+                    onChange={(e) => setVisionDraft({ ...(visionDraft || currentVisionMission), aboutHeadline: e.target.value })}
+                  />
+                </div>
+                <div className="col-12">
+                  <label className="form-label small fw-semibold w-100">
+                    Organisation Description
+                    <textarea
+                      rows="3"
+                      className="form-control mt-1"
+                      value={(visionDraft || currentVisionMission).aboutDescription || ''}
+                      onChange={(e) => setVisionDraft({ ...(visionDraft || currentVisionMission), aboutDescription: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <div className="col-md-6">
+                  <Field
+                    label="Vision Heading"
+                    value={(visionDraft || currentVisionMission).visionTitle || 'Our Vision'}
+                    onChange={(e) => setVisionDraft({ ...(visionDraft || currentVisionMission), visionTitle: e.target.value })}
+                  />
+                  <label className="form-label small fw-semibold w-100 mb-2">
+                    Homepage Vision Summary
+                    <textarea
+                      rows="3"
+                      className="form-control mt-1"
+                      value={(visionDraft || currentVisionMission).homeVisionText || ''}
+                      onChange={(e) => setVisionDraft({ ...(visionDraft || currentVisionMission), homeVisionText: e.target.value })}
+                    />
+                  </label>
+                  <label className="form-label small fw-semibold w-100">
+                    Full Vision Statement (/about/vision-mission)
+                    <textarea
+                      rows="3"
+                      className="form-control mt-1"
+                      value={(visionDraft || currentVisionMission).visionStatement || ''}
+                      onChange={(e) => setVisionDraft({ ...(visionDraft || currentVisionMission), visionStatement: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <div className="col-md-6">
+                  <Field
+                    label="Mission Heading"
+                    value={(visionDraft || currentVisionMission).missionTitle || 'Our Mission'}
+                    onChange={(e) => setVisionDraft({ ...(visionDraft || currentVisionMission), missionTitle: e.target.value })}
+                  />
+                  <label className="form-label small fw-semibold w-100 mb-2">
+                    Homepage Mission Summary
+                    <textarea
+                      rows="3"
+                      className="form-control mt-1"
+                      value={(visionDraft || currentVisionMission).homeMissionText || ''}
+                      onChange={(e) => setVisionDraft({ ...(visionDraft || currentVisionMission), homeMissionText: e.target.value })}
+                    />
+                  </label>
+                  <label className="form-label small fw-semibold w-100">
+                    Full Mission Statement (/about/vision-mission)
+                    <textarea
+                      rows="3"
+                      className="form-control mt-1"
+                      value={(visionDraft || currentVisionMission).missionStatement || ''}
+                      onChange={(e) => setVisionDraft({ ...(visionDraft || currentVisionMission), missionStatement: e.target.value })}
+                    />
+                  </label>
+                </div>
+              </div>
+              <button type="submit" className="btn btn-ngo-primary mt-3" disabled={saving}>
+                {saving ? 'Saving...' : 'Save Vision & Mission'}
+              </button>
+            </form>
+          </div>
+
+          <div className="col-lg-5">
+            <div className="card ngo-card p-4 mb-4">
+              <h5 className="fw-bold text-ngo-primary mb-2">Our Values &amp; Approach (/about/values)</h5>
+              <form className="mb-3" onSubmit={saveValueItem}>
+                <Field
+                  label="Value Title *"
+                  required
+                  value={valueDraft.title}
+                  onChange={(e) => setValueDraft({ ...valueDraft, title: e.target.value })}
+                  placeholder="e.g. Transparency"
+                />
+                <label className="form-label small fw-semibold w-100 mb-2">
+                  Description *
+                  <textarea
+                    rows="2"
+                    required
+                    className="form-control mt-1"
+                    value={valueDraft.desc}
+                    onChange={(e) => setValueDraft({ ...valueDraft, desc: e.target.value })}
+                  />
+                </label>
+                <div className="d-flex gap-2">
+                  <button type="submit" className="btn btn-ngo-teal btn-sm" disabled={saving}>
+                    {valueDraft.id ? 'Save Value Changes' : '+ Add Value'}
+                  </button>
+                  {valueDraft.id && (
+                    <button type="button" className="btn btn-outline-secondary btn-sm" onClick={() => setValueDraft({ id: '', title: '', desc: '' })}>
+                      Cancel
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              <div className="d-grid gap-2">
+                {((visionDraft || currentVisionMission).values || []).map((val, idx) => {
+                  const key = val.id || `idx-${idx}`;
+                  return (
+                    <div key={key} className="p-3 rounded border bg-light">
+                      <div className="fw-bold text-ngo-primary">{val.title}</div>
+                      <div className="small text-muted mb-2">{val.desc}</div>
+                      <div className="d-flex gap-2">
+                        <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => setValueDraft({ id: key, title: val.title, desc: val.desc })}>
+                          Edit
+                        </button>
+                        <button type="button" className="btn btn-outline-danger btn-sm" disabled={saving} onClick={() => deleteValueItem(key)}>
+                          Delete
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
         </div>
       )}
 

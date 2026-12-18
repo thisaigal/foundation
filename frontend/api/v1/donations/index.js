@@ -1,4 +1,6 @@
 import {
+  createCheckoutToken,
+  enforceRateLimit,
   generateGuestUniqueId,
   getSupabaseAdmin,
   readJsonBody,
@@ -34,6 +36,7 @@ export default async function handler(req, res) {
   }
 
   try {
+    enforceRateLimit(req, { keyPrefix: 'donations-create', max: 30, windowMs: 60 * 1000 });
     const body = await readJsonBody(req);
     const donorName = String(body.donorName || '').trim();
     const donorEmail = String(body.donorEmail || '').trim().toLowerCase();
@@ -65,23 +68,14 @@ export default async function handler(req, res) {
     const supabaseAdmin = getSupabaseAdmin();
     const authUser = await resolveAuthenticatedDbUser(req, supabaseAdmin);
 
-    let donorUserId = authUser?.id || null;
-    let donorUniqueId = authUser?.unique_id || null;
+    const isOwnerAuthenticated = Boolean(
+      authUser?.email && authUser.email.toLowerCase() === donorEmail
+    );
+    const donorUserId = isOwnerAuthenticated ? (authUser?.id || null) : null;
+    let donorUniqueId = isOwnerAuthenticated ? (authUser?.unique_id || null) : null;
 
-    if (!donorUniqueId) {
-      const existingUser = await supabaseAdmin
-        .from('users')
-        .select('id, unique_id')
-        .ilike('email', donorEmail)
-        .maybeSingle();
-      if (existingUser.data) {
-        donorUserId = donorUserId || existingUser.data.id;
-        donorUniqueId = existingUser.data.unique_id || null;
-      }
-    }
-
-    if (!donorUniqueId) {
-      const priorGuest = await supabaseAdmin
+    if (!donorUniqueId && isOwnerAuthenticated) {
+      const priorOwned = await supabaseAdmin
         .from('donations')
         .select('donor_unique_id')
         .ilike('donor_email', donorEmail)
@@ -89,7 +83,10 @@ export default async function handler(req, res) {
         .order('created_at', { ascending: false })
         .limit(1)
         .maybeSingle();
-      donorUniqueId = priorGuest.data?.donor_unique_id || generateGuestUniqueId();
+      donorUniqueId = priorOwned.data?.donor_unique_id || generateGuestUniqueId();
+    }
+    if (!donorUniqueId) {
+      donorUniqueId = generateGuestUniqueId();
     }
 
     const { data, error } = await supabaseAdmin
@@ -115,7 +112,11 @@ export default async function handler(req, res) {
       throw new Error(error.message || 'Unable to create donation record.');
     }
 
-    return res.status(200).json(normalizeDonation(data));
+    const checkoutToken = createCheckoutToken(data.id);
+    return res.status(200).json({
+      ...normalizeDonation(data),
+      checkoutToken
+    });
   } catch (err) {
     return sendError(res, err);
   }

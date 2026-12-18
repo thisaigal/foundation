@@ -3,7 +3,7 @@ import { authService } from '../services/authService';
 import { donationService } from '../services/donationService';
 import { supabaseDataService } from '../services/supabaseDataService';
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
-import { PROGRAMMES, INSTITUTIONS, CAMPAIGNS, NEWS_ITEMS, IMPACT_STATS, SUCCESS_STORIES, CHILDREN_PHOTOS, BANNER_POSTERS, URGENT_DONATION_REQUIREMENTS } from '../data/platformData';
+import { PROGRAMMES, INSTITUTIONS, CAMPAIGNS, NEWS_ITEMS, IMPACT_STATS, SUCCESS_STORIES, CHILDREN_PHOTOS, BANNER_POSTERS, URGENT_DONATION_REQUIREMENTS, DEFAULT_VISION_MISSION } from '../data/platformData';
 import { HELP_REQUESTS, ACTIVITIES } from '../data/helpData';
 import {
   ROLES,
@@ -111,6 +111,7 @@ export function AuthProvider({ children }) {
   });
   const [bannerPosters, setBannerPosters] = persisted('bannerPosters', BANNER_POSTERS);
   const [urgentDonations, setUrgentDonations] = persisted('urgentDonations', URGENT_DONATION_REQUIREMENTS);
+  const [visionMission, setVisionMission] = persisted('visionMission', DEFAULT_VISION_MISSION);
 
   const [donations, setDonations] = persisted('donations_v2', SEEDED_DONATIONS);
   const [usedPaymentIds, setUsedPaymentIds] = persisted('used_payment_ids', ['PAY-GW-1001']);
@@ -229,11 +230,30 @@ export function AuthProvider({ children }) {
       return adminHydrationPromise;
     };
 
+    const hydrateDonorDonations = async (account) => {
+      if (!account?.email || isAdminConsoleRole(account.role)) return;
+      try {
+        const serverRows = await donationService.getMyDonations(account.email);
+        if (!mounted || !Array.isArray(serverRows)) return;
+        setDonations((prev) => {
+          const serverById = new Map(serverRows.map((row) => [String(row.id), row]));
+          const remainingLocal = prev.filter((item) => !serverById.has(String(item.id)));
+          return [...serverRows, ...remainingLocal];
+        });
+      } catch {
+        // Keep existing local state if network fails
+      }
+    };
+
     const syncSession = async () => {
       const synced = await authService.syncActiveSupabaseSession();
       if (!mounted || !synced) return;
       setUser((prev) => ({ ...prev, ...synced, permissions: getEffectivePermissions(synced) }));
-      if (isAdminConsoleRole(synced.role)) await hydrateAdminData();
+      if (isAdminConsoleRole(synced.role)) {
+        await hydrateAdminData();
+      } else {
+        await hydrateDonorDonations(synced);
+      }
     };
 
     const { data: authListener } = supabase.auth.onAuthStateChange(async (event, session) => {
@@ -246,7 +266,11 @@ export function AuthProvider({ children }) {
           const synced = await authService.syncActiveSupabaseSession();
           if (mounted && synced) {
             setUser({ ...synced, permissions: getEffectivePermissions(synced) });
-            if (event === 'SIGNED_IN' && isAdminConsoleRole(synced.role)) await hydrateAdminData();
+            if (isAdminConsoleRole(synced.role)) {
+              if (event === 'SIGNED_IN') await hydrateAdminData();
+            } else {
+              await hydrateDonorDonations(synced);
+            }
           }
         } catch (error) {
           console.error('Supabase session synchronization failed:', error);
@@ -256,6 +280,8 @@ export function AuthProvider({ children }) {
         localStorage.removeItem('ngo_user');
         setPasswordRecoveryActive(false);
         setUser(null);
+        setDonations(SEEDED_DONATIONS);
+        setUsedPaymentIds(['PAY-GW-1001']);
         clearSupabaseAdminData();
       }
     });
@@ -273,12 +299,13 @@ export function AuthProvider({ children }) {
         supabaseDataService.fetchSuccessStories(),
         supabaseDataService.fetchSiteSetting('home_banner'),
         supabaseDataService.fetchSiteSetting('banner_posters'),
-        supabaseDataService.fetchSiteSetting('urgent_donations')
+        supabaseDataService.fetchSiteSetting('urgent_donations'),
+        supabaseDataService.fetchSiteSetting('vision_mission')
       ]).then((results) => {
         if (!mounted) return;
         const [
           progRes, instRes, campRes, newsRes, impactRes, helpRes, actRes,
-          galleryRes, storiesRes, bannerRes, postersRes, urgentRes
+          galleryRes, storiesRes, bannerRes, postersRes, urgentRes, visionRes
         ] = results;
         if (progRes.status === 'fulfilled' && progRes.value?.length) setProgrammes(progRes.value);
         if (instRes.status === 'fulfilled' && instRes.value?.length) setInstitutions(instRes.value);
@@ -292,6 +319,9 @@ export function AuthProvider({ children }) {
         if (bannerRes.status === 'fulfilled' && bannerRes.value) setHomeBanner(bannerRes.value);
         if (postersRes.status === 'fulfilled' && Array.isArray(postersRes.value)) setBannerPosters(postersRes.value);
         if (urgentRes.status === 'fulfilled' && Array.isArray(urgentRes.value)) setUrgentDonations(urgentRes.value);
+        if (visionRes.status === 'fulfilled' && visionRes.value && typeof visionRes.value === 'object') {
+          setVisionMission({ ...DEFAULT_VISION_MISSION, ...visionRes.value });
+        }
         results.forEach((result) => {
           if (result.status === 'rejected') console.error('Supabase public content hydration failed:', result.reason);
         });
@@ -358,6 +388,16 @@ export function AuthProvider({ children }) {
       clearAttempts(loginAttemptsRef, cleanIdentifier);
       const normalized = persistSession(data, data.token);
       recordAudit('USER_LOGIN', 'Auth', `Signed in via backend (${normalized.role}, ${normalized.uniqueId}).`, normalized);
+      if (normalized?.email && !isAdminConsoleRole(normalized.role)) {
+        donationService.getMyDonations(normalized.email).then((serverRows) => {
+          if (!Array.isArray(serverRows)) return;
+          setDonations((prev) => {
+            const serverById = new Map(serverRows.map((row) => [String(row.id), row]));
+            const remainingLocal = prev.filter((item) => !serverById.has(String(item.id)));
+            return [...serverRows, ...remainingLocal];
+          });
+        }).catch(() => {});
+      }
       return normalized;
     } catch (err) {
       if (err?.response?.status === 401 || err?.response?.status === 403) {
@@ -417,14 +457,15 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const registerAccount = async ({ fullName, email, phone, password, role = ROLES.DONOR, linkReference = '', linkContact = '' }) => {
+  const registerAccount = async ({ fullName, email, phone, password, role = ROLES.DONOR, linkReference = '', linkContact = '', website = '', formStartedAt = 0 }) => {
     const cleanEmail = String(email || '').trim().toLowerCase();
     const safeRole = role === ROLES.ASSISTANCE_APPLICANT ? ROLES.ASSISTANCE_APPLICANT : ROLES.DONOR;
 
     try {
+      const regPayload = { fullName, email: cleanEmail, phone, password, website, formStartedAt };
       const apiCall = safeRole === ROLES.ASSISTANCE_APPLICANT
-        ? authService.registerApplicant({ fullName, email: cleanEmail, phone, password })
-        : authService.registerDonor({ fullName, email: cleanEmail, phone, password });
+        ? authService.registerApplicant(regPayload)
+        : authService.registerDonor(regPayload);
       const data = await apiCall;
       if (data?.requiresEmailConfirmation) {
         recordAudit('USER_REGISTERED_PENDING_EMAIL', 'User', `Registered ${safeRole} account awaiting email confirmation.`, { email: cleanEmail, role: safeRole });
@@ -626,7 +667,7 @@ export function AuthProvider({ children }) {
       throw new Error('Donor full name, valid email, and mandatory 10–15 digit phone number are required.');
     }
     const cleanEmail = payload.donorEmail.trim().toLowerCase();
-    const matchedUser = user?.uniqueId
+    const matchedUser = user?.email?.toLowerCase() === cleanEmail && user?.uniqueId
       ? user
       : users.find((u) => u.email?.toLowerCase() === cleanEmail);
     const existingGuestId = donations.find(
@@ -658,7 +699,7 @@ export function AuthProvider({ children }) {
         campaignId: cleanPayload.campaignId ? Number(cleanPayload.campaignId) : null,
         anonymousPublic: cleanPayload.anonymousPublic
       }, { requireBackend: true });
-      const order = await donationService.createPaymentOrder(created.id);
+      const order = await donationService.createPaymentOrder(created.id, created.checkoutToken || '');
       const record = {
         ...created,
         ...cleanPayload,
@@ -714,7 +755,7 @@ export function AuthProvider({ children }) {
     }
   };
 
-  const verifyDonationPayment = async ({ donationId, gatewayOrderId, gatewayPaymentId, signature }) => {
+  const verifyDonationPayment = async ({ donationId, gatewayOrderId, gatewayPaymentId, signature, orderRecord = null }) => {
     const cleanPaymentId = String(gatewayPaymentId || '').trim();
     if (!cleanPaymentId) {
       throw new Error('Gateway payment ID is required for verification.');
@@ -724,35 +765,39 @@ export function AuthProvider({ children }) {
       throw new Error('Duplicate payment detected. This payment reference was already processed.');
     }
 
-    const existing = donations.find((d) => String(d.id) === String(donationId) || d.gatewayOrderId === gatewayOrderId);
-    if (!existing) {
-      throw new Error('Donation order not found.');
-    }
-    if (existing.status === 'SUCCESS') {
+    const existing = donations.find((d) => String(d.id) === String(donationId) || d.gatewayOrderId === gatewayOrderId) || orderRecord;
+    if (existing?.status === 'SUCCESS') {
       throw new Error('This donation order is already verified.');
+    }
+
+    const targetDonationId = existing?.id || donationId;
+    if (!targetDonationId || !gatewayOrderId) {
+      throw new Error('Donation order details are missing for verification.');
     }
 
     try {
       const verifiedTx = await donationService.verifyPayment({
-        donationId: existing.id,
+        donationId: targetDonationId,
         gatewayOrderId,
         gatewayPaymentId: cleanPaymentId,
         signature
       });
       setUsedPaymentIds((prev) => [...prev, cleanPaymentId]);
-      const receiptNumber = `80G-${new Date().getFullYear()}-${String(existing.id).slice(-4)}`;
-      setDonations((prev) => prev.map((d) => (
-        String(d.id) === String(existing.id)
-          ? {
-              ...d,
-              status: 'SUCCESS',
-              gatewayPaymentId: cleanPaymentId,
-              receiptNumber,
-              verifiedAt: verifiedTx.verifiedAt || new Date().toISOString()
-            }
-          : d
-      )));
-      if (existing.campaignId) {
+      const receiptNumber = `80G-${new Date().getFullYear()}-${String(targetDonationId).slice(-4)}`;
+      const verifiedRecord = {
+        ...(existing || { id: targetDonationId, gatewayOrderId }),
+        status: 'SUCCESS',
+        gatewayPaymentId: cleanPaymentId,
+        receiptNumber,
+        verifiedAt: verifiedTx.verifiedAt || new Date().toISOString()
+      };
+      setDonations((prev) => {
+        const hasExisting = prev.some((d) => String(d.id) === String(targetDonationId) || d.gatewayOrderId === gatewayOrderId);
+        return hasExisting
+          ? prev.map((d) => (String(d.id) === String(targetDonationId) || d.gatewayOrderId === gatewayOrderId ? { ...d, ...verifiedRecord } : d))
+          : [verifiedRecord, ...prev];
+      });
+      if (existing?.campaignId) {
         setCampaigns((prev) => prev.map((c) => (
           String(c.id) === String(existing.campaignId)
             ? { ...c, raisedAmount: Number(c.raisedAmount || 0) + Number(existing.amount || 0) }
@@ -760,13 +805,16 @@ export function AuthProvider({ children }) {
         )));
       }
       recordAudit('PAYMENT_VERIFIED', 'Payment', `Gateway verified payment ${cleanPaymentId} for order ${gatewayOrderId}.`);
-      return { ...existing, status: 'SUCCESS', gatewayPaymentId: cleanPaymentId, receiptNumber };
+      return verifiedRecord;
     } catch (err) {
       if (err?.response?.status === 400 || err?.response?.status === 404) {
         throw new Error(err?.response?.data?.message || 'Gateway signature verification failed.');
       }
       if (!ENABLE_LOCAL_DEMO) {
         throw new Error(err?.response?.data?.message || 'Payment verification service unavailable. Donation remains PENDING.');
+      }
+      if (!existing) {
+        throw new Error('Donation order not found.');
       }
       const expectedGatewayToken = gatewayOrderSecretsRef.current.get(existing.gatewayOrderId);
       if (!expectedGatewayToken || !signature || !constantTimeEqual(signature, expectedGatewayToken)) {
@@ -898,14 +946,31 @@ export function AuthProvider({ children }) {
     };
   };
 
-  const logout = () => {
+  const refreshMyDonations = async (emailOverride = null) => {
+    const targetEmail = String(emailOverride || user?.email || '').trim().toLowerCase();
+    if (!targetEmail) return [];
+    const serverRows = await donationService.getMyDonations(targetEmail);
+    if (Array.isArray(serverRows)) {
+      setDonations((prev) => {
+        const serverById = new Map(serverRows.map((row) => [String(row.id), row]));
+        const remainingLocal = prev.filter((item) => !serverById.has(String(item.id)));
+        return [...serverRows, ...remainingLocal];
+      });
+      return serverRows;
+    }
+    return [];
+  };
+
+  const logout = async () => {
     if (user) {
       recordAudit('USER_LOGOUT', 'Auth', `Signed out (${user.role}).`, user);
     }
     setPasswordRecoveryActive(false);
-    authService.logout();
     setUser(null);
+    setDonations(SEEDED_DONATIONS);
+    setUsedPaymentIds(['PAY-GW-1001']);
     clearSupabaseAdminData();
+    await authService.logout();
   };
 
   const safeUsersList = users.map(sanitizeUserForSession);
@@ -935,7 +1000,9 @@ export function AuthProvider({ children }) {
         homeBanner, setHomeBanner,
         bannerPosters, setBannerPosters,
         urgentDonations, setUrgentDonations,
+        visionMission, setVisionMission,
         donations, setDonations,
+        refreshMyDonations,
         createDonationOrder,
         verifyDonationPayment,
         lookupPaymentsByUniqueId,

@@ -35,11 +35,16 @@ function loadLocalEnvFiles() {
 
 const API_ROUTES = {
   '/api/v1/health': () => import('./api/v1/health.js'),
+  '/api/v1/auth/login': () => import('./api/v1/auth/login.js'),
+  '/api/v1/auth/register': () => import('./api/v1/auth/register.js'),
   '/api/v1/donations': () => import('./api/v1/donations/index.js'),
   '/api/v1/donations/my': () => import('./api/v1/donations/my.js'),
   '/api/v1/payments/create': () => import('./api/v1/payments/create.js'),
   '/api/v1/payments/verify': () => import('./api/v1/payments/verify.js'),
-  '/api/v1/payments/webhook': () => import('./api/v1/payments/webhook.js')
+  '/api/v1/payments/webhook': () => import('./api/v1/payments/webhook.js'),
+  '/api/v1/admin/donations': () => import('./api/v1/admin/donations.js'),
+  '/api/v1/admin/users': () => import('./api/v1/admin/users.js'),
+  '/api/v1/admin/audit-logs': () => import('./api/v1/admin/audit-logs.js')
 };
 
 function localVercelApiPlugin() {
@@ -50,8 +55,6 @@ function localVercelApiPlugin() {
       server.middlewares.use(async (req, res, next) => {
         const pathname = String(req.url || '').split('?')[0];
         const loader = API_ROUTES[pathname];
-        if (!loader) return next();
-
         res.status = (code) => {
           res.statusCode = code;
           return res;
@@ -62,6 +65,13 @@ function localVercelApiPlugin() {
           }
           res.end(JSON.stringify(payload));
         };
+
+        if (!loader) {
+          if (pathname.startsWith('/api/v1/')) {
+            return res.status(404).json({ message: 'API route not found.' });
+          }
+          return next();
+        }
 
         try {
           const mod = await loader();

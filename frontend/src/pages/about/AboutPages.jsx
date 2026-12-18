@@ -1,5 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
+import { DEFAULT_VISION_MISSION } from '../../data/platformData';
 
 function PageBanner({ title, subtitle }) {
   return (
@@ -35,6 +37,9 @@ export function OurStory() {
 }
 
 export function VisionMission() {
+  const { visionMission } = useAuth();
+  const vm = { ...DEFAULT_VISION_MISSION, ...(visionMission || {}) };
+
   return (
     <div>
       <PageBanner title="Vision &amp; Mission" subtitle="Guided by compassion, accountability, and sustainable development." />
@@ -42,19 +47,17 @@ export function VisionMission() {
         <div className="row g-4">
           <div className="col-md-6">
             <div className="card ngo-card p-4 h-100">
-              <h3 className="fw-bold text-ngo-primary">Our Vision</h3>
+              <h3 className="fw-bold text-ngo-primary">{vm.visionTitle}</h3>
               <p className="mb-0 text-muted">
-                An inclusive, self-reliant society where women, children, elderly residents, and
-                marginalized communities live with safety, health, education, and dignity.
+                {vm.visionStatement || vm.homeVisionText}
               </p>
             </div>
           </div>
           <div className="col-md-6">
             <div className="card ngo-card p-4 h-100">
-              <h3 className="fw-bold text-ngo-secondary">Our Mission</h3>
+              <h3 className="fw-bold text-ngo-secondary">{vm.missionTitle}</h3>
               <p className="mb-0 text-muted">
-                Deliver verified community programmes, operate specialised learning and wellness
-                institutions, and uphold 100% financial transparency.
+                {vm.missionStatement || vm.homeMissionText}
               </p>
             </div>
           </div>
@@ -65,18 +68,17 @@ export function VisionMission() {
 }
 
 export function OurValues() {
-  const values = [
-    { title: 'Dignity & Safeguarding', desc: 'Child protection, consent-based storytelling, and respectful beneficiary care.' },
-    { title: 'Transparency', desc: 'Server-verified transactions, Section 80G compliance, and annual public impact audits.' },
-    { title: 'Sustainability', desc: 'Environmental conservation, Women FPO collectives, and long-term skill building.' }
-  ];
+  const { visionMission } = useAuth();
+  const values = Array.isArray(visionMission?.values) && visionMission.values.length
+    ? visionMission.values
+    : DEFAULT_VISION_MISSION.values;
   return (
     <div>
       <PageBanner title="Our Values &amp; Approach" subtitle="Core principles shaping every field intervention." />
       <div className="container py-5">
         <div className="row g-4">
-          {values.map((v) => (
-            <div key={v.title} className="col-md-4">
+          {values.map((v, idx) => (
+            <div key={v.id || `${v.title}-${idx}`} className="col-md-4">
               <div className="card ngo-card p-4 h-100">
                 <h5 className="fw-bold text-ngo-primary">{v.title}</h5>
                 <p className="text-muted mb-0">{v.desc}</p>

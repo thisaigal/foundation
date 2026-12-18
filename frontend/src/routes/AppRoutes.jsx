@@ -34,7 +34,6 @@ import ApplicantDashboard from '../pages/applicant/ApplicantDashboard';
 
 import AdminLayout from '../admin/layout/AdminLayout';
 import AdminLogin from '../admin/pages/AdminLogin';
-import InitialAdminSetup from '../admin/pages/InitialAdminSetup';
 import Dashboard from '../admin/pages/Dashboard';
 import AdminContent from '../admin/pages/AdminContent';
 import AdminReports from '../admin/pages/AdminReports';
@@ -163,7 +162,6 @@ export default function AppRoutes() {
       </Route>
 
       <Route path="/admin/login" element={<AdminLogin />} />
-      <Route path="/admin/initial-setup" element={<InitialAdminSetup />} />
 
       <Route
         path="/admin"

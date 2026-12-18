@@ -1,9 +1,12 @@
 import {
   callRazorpay,
+  enforceRateLimit,
   getRazorpayCredentials,
   getSupabaseAdmin,
   readJsonBody,
-  sendError
+  resolveAuthenticatedDbUser,
+  sendError,
+  verifyCheckoutToken
 } from '../../_lib/serverContext.js';
 
 export default async function handler(req, res) {
@@ -12,8 +15,10 @@ export default async function handler(req, res) {
   }
 
   try {
+    enforceRateLimit(req, { keyPrefix: 'payments-create', max: 30, windowMs: 60 * 1000 });
     const body = await readJsonBody(req);
     const donationId = Number(body.donationId);
+    const checkoutToken = String(body.checkoutToken || '').trim();
     if (!Number.isInteger(donationId) || donationId <= 0) {
       return res.status(400).json({ message: 'Valid donationId is required.' });
     }
@@ -30,6 +35,17 @@ export default async function handler(req, res) {
     if (donationErr) throw new Error(donationErr.message);
     if (!donation) {
       return res.status(404).json({ message: `Donation not found: ${donationId}` });
+    }
+
+    const hasValidToken = verifyCheckoutToken(donationId, checkoutToken);
+    if (!hasValidToken) {
+      const authUser = await resolveAuthenticatedDbUser(req, supabaseAdmin);
+      const isOwner = authUser?.email
+        && donation.donor_email
+        && authUser.email.toLowerCase() === donation.donor_email.toLowerCase();
+      if (!isOwner) {
+        return res.status(403).json({ message: 'Checkout authorization token is missing or expired. Please start the donation again.' });
+      }
     }
     if (donation.status === 'SUCCESS') {
       return res.status(400).json({ message: 'Donation has already been paid and verified.' });

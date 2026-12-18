@@ -6,11 +6,12 @@ import ProgrammeCard from '../../components/cards/ProgrammeCard';
 import CampaignCard from '../../components/cards/CampaignCard';
 import InstitutionCard from '../../components/cards/InstitutionCard';
 import NewsCard from '../../components/cards/NewsCard';
-import { URGENT_DONATION_REQUIREMENTS } from '../../data/platformData';
+import { DEFAULT_VISION_MISSION, URGENT_DONATION_REQUIREMENTS } from '../../data/platformData';
 import { sanitizeImageUrl, sanitizeNavigationLink, validateEmail } from '../../utils/security';
 
 export default function Home() {
-  const { programmes, institutions, campaigns, news, impactStats, stories, setSubscribers, homeBanner, bannerPosters, urgentDonations } = useAuth();
+  const { programmes, institutions, campaigns, news, impactStats, stories, setSubscribers, homeBanner, bannerPosters, urgentDonations, visionMission } = useAuth();
+  const vm = { ...DEFAULT_VISION_MISSION, ...(visionMission || {}) };
   const urgentNeeds = (urgentDonations && urgentDonations.length ? urgentDonations : URGENT_DONATION_REQUIREMENTS)
     .filter((need) => need.active !== false);
   const [newsletterEmail, setNewsletterEmail] = useState('');
@@ -273,31 +274,27 @@ export default function Home() {
         <div className="container py-3">
           <div className="row g-4 align-items-center">
             <div className="col-lg-6">
-              <span className="text-ngo-secondary fw-bold text-uppercase small">About Our Organisation</span>
+              <span className="text-ngo-secondary fw-bold text-uppercase small">{vm.aboutEyebrow}</span>
               <h2 className="fw-bold text-ngo-primary mt-1 mb-3">
-                Humanitarian Action Rooted in Accountability
+                {vm.aboutHeadline}
               </h2>
               <p className="text-muted">
-                Headquartered in Villuppuram, Tamil Nadu, our platform bridges international
-                humanitarian standards with grassroots institutions—supporting children, women,
-                elderly residents, farmers, and neurodivergent learners.
+                {vm.aboutDescription}
               </p>
               <div className="row g-3 mt-2">
                 <div className="col-sm-6">
                   <div className="p-3 rounded bg-light border h-100">
-                    <h6 className="fw-bold text-ngo-primary">Our Vision</h6>
+                    <h6 className="fw-bold text-ngo-primary">{vm.visionTitle}</h6>
                     <p className="small text-muted mb-0">
-                      An equitable, self-reliant society where every child and family lives with
-                      safety, education, and dignity.
+                      {vm.homeVisionText || vm.visionStatement}
                     </p>
                   </div>
                 </div>
                 <div className="col-sm-6">
                   <div className="p-3 rounded bg-light border h-100">
-                    <h6 className="fw-bold text-ngo-secondary">Our Mission</h6>
+                    <h6 className="fw-bold text-ngo-secondary">{vm.missionTitle}</h6>
                     <p className="small text-muted mb-0">
-                      Deliver verified programmes, vocational incubation, and transparent relief
-                      with full community participation.
+                      {vm.homeMissionText || vm.missionStatement}
                     </p>
                   </div>
                 </div>
@@ -305,7 +302,7 @@ export default function Home() {
             </div>
             <div className="col-lg-6">
               <img
-                src="/images/thisaigal/thisaigal_women_rights_campaign.jpeg"
+                src={sanitizeImageUrl(vm.aboutImageUrl, '/images/thisaigal/thisaigal_women_rights_campaign.jpeg')}
                 alt="Community outreach and advocacy"
                 className="img-fluid rounded-4 shadow"
               />
