@@ -73,6 +73,10 @@ export const adminService = {
     const { data } = await api.delete(`/admin/donations?id=${encodeURIComponent(id)}`);
     return data;
   },
+  async deleteDonations(ids) {
+    const { data } = await api.delete('/admin/donations', { data: { ids } });
+    return data;
+  },
   async listVolunteers() {
     const { data } = await api.get('/admin/volunteers');
     return data;

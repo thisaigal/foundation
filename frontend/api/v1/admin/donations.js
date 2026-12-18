@@ -197,29 +197,38 @@ export default async function handler(req, res) {
     if (req.method === 'DELETE') {
       const url = new URL(req.url, 'http://localhost');
       const body = req.headers['content-type']?.includes('json') ? await readJsonBody(req).catch(() => ({})) : {};
-      const id = Number(url.searchParams.get('id') || body.id);
-      if (!Number.isInteger(id) || id <= 0) {
-        return res.status(400).json({ message: 'Valid donation ID is required.' });
+      const singleId = url.searchParams.get('id') || body.id;
+      const ids = Array.isArray(body.ids)
+        ? body.ids.map(Number).filter((n) => Number.isInteger(n) && n > 0)
+        : (singleId ? [Number(singleId)].filter((n) => Number.isInteger(n) && n > 0) : []);
+
+      if (ids.length === 0) {
+        return res.status(400).json({ message: 'Valid donation ID(s) are required.' });
       }
 
-      const { data: existingDonation } = await supabaseAdmin
+      const { data: existingList } = await supabaseAdmin
         .from('donations')
         .select('id, status, amount, campaign_id')
-        .eq('id', id)
-        .maybeSingle();
+        .in('id', ids);
 
-      await supabaseAdmin.from('transactions').delete().eq('donation_id', id);
-      const { error } = await supabaseAdmin.from('donations').delete().eq('id', id);
+      await supabaseAdmin.from('transactions').delete().in('donation_id', ids);
+      const { error } = await supabaseAdmin.from('donations').delete().in('id', ids);
       if (error) throw new Error(error.message);
 
-      if (existingDonation?.status === 'SUCCESS' && existingDonation?.campaign_id) {
+      const decrements = new Map();
+      for (const item of existingList || []) {
+        if (item.status === 'SUCCESS' && item.campaign_id) {
+          decrements.set(item.campaign_id, (decrements.get(item.campaign_id) || 0) + Number(item.amount || 0));
+        }
+      }
+      for (const [campaignId, delta] of decrements.entries()) {
         const { data: camp } = await supabaseAdmin
           .from('campaigns')
           .select('id, raised_amount')
-          .eq('id', existingDonation.campaign_id)
+          .eq('id', campaignId)
           .maybeSingle();
         if (camp) {
-          const nextRaised = Math.max(0, Number(camp.raised_amount || 0) - Number(existingDonation.amount || 0));
+          const nextRaised = Math.max(0, Number(camp.raised_amount || 0) - delta);
           await supabaseAdmin
             .from('campaigns')
             .update({ raised_amount: Number(nextRaised.toFixed(2)) })
@@ -229,13 +238,15 @@ export default async function handler(req, res) {
 
       await supabaseAdmin.from('audit_logs').insert({
         admin_user_id: admin.id,
-        action: 'DONATION_DELETED_BY_ADMIN',
+        action: ids.length > 1 ? 'DONATIONS_BULK_DELETED_BY_ADMIN' : 'DONATION_DELETED_BY_ADMIN',
         entity_name: 'Donation',
-        entity_id: id,
-        details: `Deleted donation record #${id} (status=${existingDonation?.status || 'UNKNOWN'})`
+        entity_id: ids.length === 1 ? ids[0] : null,
+        details: ids.length > 1
+          ? `Bulk deleted ${ids.length} donation records`
+          : `Deleted donation record #${ids[0]} (status=${existingList?.[0]?.status || 'UNKNOWN'})`
       });
 
-      return res.status(200).json({ deleted: true, id });
+      return res.status(200).json({ deleted: true, ids, id: ids.length === 1 ? ids[0] : undefined });
     }
 
     return res.status(405).json({ message: 'Method not allowed' });

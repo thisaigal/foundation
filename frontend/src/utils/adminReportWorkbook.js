@@ -129,7 +129,7 @@ function buildPaymentSheets(rawPayments = []) {
     'Verified At (When)'
   ];
 
-  const paymentRows = payments.map((p) => [
+  const mapRow = (p) => [
     p.donationId ?? p.id ?? '',
     p.donorUniqueId || '',
     p.donorName || '',
@@ -148,10 +148,13 @@ function buildPaymentSheets(rawPayments = []) {
     p.gatewayPaymentId || '',
     formatDateTime(p.createdAt),
     formatDateTime(p.verifiedAt)
-  ]);
+  ];
 
   const verified = payments.filter((p) => (p.donationStatus || p.status) === 'SUCCESS');
   const pending = payments.filter((p) => (p.donationStatus || p.status) !== 'SUCCESS');
+  const paymentRows = payments.map(mapRow);
+  const verifiedRows = verified.map(mapRow);
+  const pendingRows = pending.map(mapRow);
   const verifiedTotal = verified.reduce((sum, p) => sum + Number(p.amount || 0), 0);
   const pendingTotal = pending.reduce((sum, p) => sum + Number(p.amount || 0), 0);
 
@@ -185,7 +188,9 @@ function buildPaymentSheets(rawPayments = []) {
   ];
 
   return [
-    { name: 'Payment Details', headers: paymentHeaders, rows: paymentRows },
+    { name: 'Success Payments', headers: paymentHeaders, rows: verifiedRows },
+    { name: 'Pending Payments', headers: paymentHeaders, rows: pendingRows },
+    { name: 'All Payments', headers: paymentHeaders, rows: paymentRows },
     { name: 'Payment Summary', headers: summaryHeaders, rows: summaryRows }
   ];
 }
@@ -209,9 +214,9 @@ export function createPaymentsExcelWorkbook(payments) {
   return buildXlsxBytes(buildPaymentSheets(payments));
 }
 
-export function downloadPaymentsExcelWorkbook(payments) {
+export function downloadPaymentsExcelWorkbook(payments, filePrefix = 'thisaigal-payment-details') {
   const dateTag = new Date().toISOString().slice(0, 10);
-  triggerXlsxDownload(createPaymentsExcelWorkbook(payments), `thisaigal-payment-details-${dateTag}.xlsx`);
+  triggerXlsxDownload(createPaymentsExcelWorkbook(payments), `${filePrefix}-${dateTag}.xlsx`);
 }
 
 export function createSignupsExcelWorkbook(signups) {

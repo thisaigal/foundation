@@ -14,6 +14,111 @@ const formatAmount = (value) => `₹${Number(value || 0).toLocaleString('en-IN',
   maximumFractionDigits: 2
 })}`;
 
+function PaymentsSection({
+  title,
+  badgeClass,
+  badgeLabel,
+  rows,
+  emptyText,
+  exportLabel,
+  bulkDeleteLabel,
+  deletingKey,
+  onExport,
+  onDeleteOne,
+  onDeleteAll
+}) {
+  return (
+    <section className="card ngo-card p-3 mb-4">
+      <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+        <div className="d-flex align-items-center gap-2">
+          <h3 className="h5 fw-bold text-ngo-primary mb-0">{title} ({rows.length})</h3>
+          <span className={`badge ${badgeClass}`}>{badgeLabel}</span>
+        </div>
+        <div className="d-flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="btn btn-outline-primary btn-sm"
+            onClick={onExport}
+            disabled={rows.length === 0}
+          >
+            {exportLabel}
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline-danger btn-sm"
+            onClick={onDeleteAll}
+            disabled={rows.length === 0 || Boolean(deletingKey)}
+          >
+            {deletingKey === bulkDeleteLabel ? 'Deleting…' : bulkDeleteLabel}
+          </button>
+        </div>
+      </div>
+      <div className="table-responsive">
+        <table className="table table-sm align-middle mb-0">
+          <thead>
+            <tr>
+              <th>Ref #</th>
+              <th>Unique ID</th>
+              <th>Who Paid</th>
+              <th>Contact</th>
+              <th>Amount</th>
+              <th>Status</th>
+              <th>Where (Cause / Campaign / Programme)</th>
+              <th>Order / Payment ID</th>
+              <th>Created</th>
+              <th>Verified</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((payment) => (
+              <tr key={`${badgeLabel}-${payment.transactionId || payment.donationId}`}>
+                <td><code>{payment.donationId || '—'}</code></td>
+                <td><code className="small">{payment.donorUniqueId || '—'}</code></td>
+                <td>
+                  <div className="fw-semibold">{payment.donorName || '—'}</div>
+                  <div className="small text-muted">{payment.anonymousPublic ? 'Anonymous Public' : 'Named'}</div>
+                </td>
+                <td>
+                  <div>{payment.donorEmail || '—'}</div>
+                  <div className="small text-muted">{payment.donorPhone || '—'}</div>
+                </td>
+                <td className="text-nowrap fw-semibold">{formatAmount(payment.amount)}</td>
+                <td>
+                  <span className={`badge ${badgeClass}`}>{payment.donationStatus || '—'}</span>
+                  <div className="small text-muted mt-1">{payment.transactionStatus || '—'}</div>
+                </td>
+                <td>
+                  {[payment.purpose, payment.campaign, payment.programme].filter(Boolean).join(' · ') || 'General'}
+                </td>
+                <td className="small">
+                  <div>{payment.gatewayOrderId || '—'}</div>
+                  <div className="text-muted">{payment.gatewayPaymentId || '—'}</div>
+                </td>
+                <td className="text-nowrap">{formatDate(payment.createdAt)}</td>
+                <td className="text-nowrap">{formatDate(payment.verifiedAt)}</td>
+                <td>
+                  <button
+                    type="button"
+                    className="btn btn-outline-danger btn-sm"
+                    disabled={deletingKey === `pay-${payment.donationId}` || Boolean(deletingKey && deletingKey.startsWith('Delete All'))}
+                    onClick={() => onDeleteOne(payment)}
+                  >
+                    Delete
+                  </button>
+                </td>
+              </tr>
+            ))}
+            {rows.length === 0 && (
+              <tr><td colSpan="11" className="text-center text-muted py-3">{emptyText}</td></tr>
+            )}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
 export default function AdminReports() {
   const { user: currentUser, setDonations } = useAuth();
   const [report, setReport] = useState({ signups: [], payments: [] });
@@ -75,7 +180,7 @@ export default function AdminReports() {
 
   const handleDeletePayment = async (payment) => {
     const id = payment.donationId;
-    if (!id || !window.confirm(`Delete ${payment.donationStatus} payment #${id} (${payment.donorName} · ${formatAmount(payment.amount)})?`)) return;
+    if (!id || !window.confirm(`Delete ${payment.donationStatus || 'PENDING'} payment #${id} (${payment.donorName} · ${formatAmount(payment.amount)})?`)) return;
     setError('');
     setMessage('');
     setDeletingKey(`pay-${id}`);
@@ -86,9 +191,32 @@ export default function AdminReports() {
         payments: prev.payments.filter((p) => String(p.donationId) !== String(id))
       }));
       setDonations?.((prev) => prev.filter((d) => String(d.id) !== String(id)));
-      setMessage(`Deleted payment & donation record #${id}.`);
+      setMessage(`Deleted ${payment.donationStatus || 'PENDING'} payment & donation record #${id}.`);
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Could not delete payment record.');
+    } finally {
+      setDeletingKey('');
+    }
+  };
+
+  const handleBulkDeletePayments = async (targetRows, label, keyName) => {
+    const ids = [...new Set(targetRows.map((p) => Number(p.donationId)).filter((id) => Number.isInteger(id) && id > 0))];
+    if (!ids.length) return;
+    if (!window.confirm(`Delete ALL ${ids.length} ${label} payment record(s)? This cannot be undone.`)) return;
+    setError('');
+    setMessage('');
+    setDeletingKey(keyName);
+    try {
+      await adminService.deleteDonations(ids);
+      const removed = new Set(ids.map(String));
+      setReport((prev) => ({
+        ...prev,
+        payments: prev.payments.filter((p) => !removed.has(String(p.donationId)))
+      }));
+      setDonations?.((prev) => prev.filter((d) => !removed.has(String(d.id))));
+      setMessage(`Deleted ${ids.length} ${label} payment record(s).`);
+    } catch (err) {
+      setError(err.response?.data?.message || err.message || `Could not delete ${label} payment records.`);
     } finally {
       setDeletingKey('');
     }
@@ -121,7 +249,7 @@ export default function AdminReports() {
           <span className="admin-eyebrow">Super Admin · Private Records &amp; Exports</span>
           <h2 className="fw-bold text-ngo-primary mb-1">Payments, Signups &amp; Excel Reports</h2>
           <p className="text-muted mb-0">
-            Download separate Excel workbooks for full payment details (amount, who paid, where, when) and staff/user accounts
+            Success and Pending payments are separated below so you can export Excel reports or delete unwanted entries with one click
             {source === 'supabase' ? ' (connected via Supabase)' : source === 'backend' ? ' (connected via Backend API)' : ''}.
           </p>
         </div>
@@ -132,7 +260,7 @@ export default function AdminReports() {
             onClick={() => downloadPaymentsExcelWorkbook(report.payments)}
             disabled={loading || Boolean(error)}
           >
-            Download Payment Details Excel (.xlsx)
+            Download All Payments Excel (.xlsx)
           </button>
           <button
             type="button"
@@ -163,21 +291,23 @@ export default function AdminReports() {
 
       <div className="row g-3 mb-4">
         <div className="col-sm-6 col-lg-3">
-          <div className="card ngo-card p-3 h-100">
-            <div className="small text-muted">Total Verified Amount</div>
+          <div className="card ngo-card p-3 h-100 border-success">
+            <div className="small text-muted">Successful Collected Amount</div>
             <div className="h4 fw-bold text-success mb-0">{formatAmount(totalVerified)}</div>
+            <div className="small text-muted mt-1">{verifiedPayments.length} verified payment(s)</div>
           </div>
         </div>
         <div className="col-sm-6 col-lg-3">
-          <div className="card ngo-card p-3 h-100">
-            <div className="small text-muted">Verified Payments</div>
-            <div className="h4 fw-bold text-ngo-primary mb-0">{verifiedPayments.length}</div>
-          </div>
-        </div>
-        <div className="col-sm-6 col-lg-3">
-          <div className="card ngo-card p-3 h-100">
-            <div className="small text-muted">Pending Amount</div>
+          <div className="card ngo-card p-3 h-100 border-warning">
+            <div className="small text-muted">Pending / Unverified Amount</div>
             <div className="h4 fw-bold text-warning mb-0">{formatAmount(totalPending)}</div>
+            <div className="small text-muted mt-1">{pendingPayments.length} pending record(s)</div>
+          </div>
+        </div>
+        <div className="col-sm-6 col-lg-3">
+          <div className="card ngo-card p-3 h-100">
+            <div className="small text-muted">Total Recorded Payments</div>
+            <div className="h4 fw-bold text-ngo-primary mb-0">{report.payments.length}</div>
           </div>
         </div>
         <div className="col-sm-6 col-lg-3">
@@ -189,7 +319,7 @@ export default function AdminReports() {
       </div>
 
       <div className="alert alert-info py-2 small">
-        Excel workbooks contain personal donor &amp; staff contact details. Store and share exported files securely.
+        Excel workbooks contain separate tabs for <strong>Success Payments</strong>, <strong>Pending Payments</strong>, <strong>All Payments</strong>, and <strong>Payment Summary</strong>. Store and share exported files securely.
       </div>
       {message && <div className="alert alert-success py-2 small" role="status">{message}</div>}
       {error && <div className="alert alert-danger" role="alert">{error}</div>}
@@ -197,78 +327,33 @@ export default function AdminReports() {
 
       {!loading && !error && (
         <>
-          <section className="card ngo-card p-3 mb-4">
-            <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
-              <h3 className="h5 fw-bold text-ngo-primary mb-0">Payment Details ({report.payments.length})</h3>
-              <button
-                type="button"
-                className="btn btn-outline-primary btn-sm"
-                onClick={() => downloadPaymentsExcelWorkbook(report.payments)}
-              >
-                Export Payments (.xlsx)
-              </button>
-            </div>
-            <div className="table-responsive">
-              <table className="table table-sm align-middle mb-0">
-                <thead>
-                  <tr>
-                    <th>Unique ID</th>
-                    <th>Who Paid</th>
-                    <th>Contact</th>
-                    <th>Amount</th>
-                    <th>Status</th>
-                    <th>Where (Cause / Campaign / Programme)</th>
-                    <th>Order / Payment ID</th>
-                    <th>Created</th>
-                    <th>Verified</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.payments.map((payment) => (
-                    <tr key={payment.transactionId || payment.donationId}>
-                      <td><code className="small">{payment.donorUniqueId || '—'}</code></td>
-                      <td>
-                        <div className="fw-semibold">{payment.donorName || '—'}</div>
-                        <div className="small text-muted">{payment.anonymousPublic ? 'Anonymous Public' : 'Named'}</div>
-                      </td>
-                      <td>
-                        <div>{payment.donorEmail || '—'}</div>
-                        <div className="small text-muted">{payment.donorPhone || '—'}</div>
-                      </td>
-                      <td className="text-nowrap fw-semibold">{formatAmount(payment.amount)}</td>
-                      <td>
-                        <div>{payment.donationStatus || '—'}</div>
-                        <div className="small text-muted">{payment.transactionStatus || '—'}</div>
-                      </td>
-                      <td>
-                        {[payment.purpose, payment.campaign, payment.programme].filter(Boolean).join(' · ') || 'General'}
-                      </td>
-                      <td className="small">
-                        <div>{payment.gatewayOrderId || '—'}</div>
-                        <div className="text-muted">{payment.gatewayPaymentId || '—'}</div>
-                      </td>
-                      <td className="text-nowrap">{formatDate(payment.createdAt)}</td>
-                      <td className="text-nowrap">{formatDate(payment.verifiedAt)}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="btn btn-outline-danger btn-sm"
-                          disabled={deletingKey === `pay-${payment.donationId}`}
-                          onClick={() => handleDeletePayment(payment)}
-                        >
-                          Delete
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                  {!report.payments.length && (
-                    <tr><td colSpan="10" className="text-center text-muted py-3">No transaction records found.</td></tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
+          <PaymentsSection
+            title="Successful / Verified Payments"
+            badgeClass="bg-success"
+            badgeLabel="SUCCESS"
+            rows={verifiedPayments}
+            emptyText="No verified SUCCESS payments found."
+            exportLabel="Export Success (.xlsx)"
+            bulkDeleteLabel={`Delete All Success (${verifiedPayments.length})`}
+            deletingKey={deletingKey}
+            onExport={() => downloadPaymentsExcelWorkbook(verifiedPayments, 'thisaigal-success-payments')}
+            onDeleteOne={handleDeletePayment}
+            onDeleteAll={() => handleBulkDeletePayments(verifiedPayments, 'SUCCESS', `Delete All Success (${verifiedPayments.length})`)}
+          />
+
+          <PaymentsSection
+            title="Pending & Incomplete Payments"
+            badgeClass="bg-warning text-dark"
+            badgeLabel="PENDING"
+            rows={pendingPayments}
+            emptyText="No pending or incomplete payment records found."
+            exportLabel="Export Pending (.xlsx)"
+            bulkDeleteLabel={`Delete All Pending (${pendingPayments.length})`}
+            deletingKey={deletingKey}
+            onExport={() => downloadPaymentsExcelWorkbook(pendingPayments, 'thisaigal-pending-payments')}
+            onDeleteOne={handleDeletePayment}
+            onDeleteAll={() => handleBulkDeletePayments(pendingPayments, 'PENDING', `Delete All Pending (${pendingPayments.length})`)}
+          />
 
           <section className="card ngo-card p-3">
             <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
