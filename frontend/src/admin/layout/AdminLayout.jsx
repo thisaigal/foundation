@@ -23,6 +23,7 @@ const ADMIN_NAV_GROUPS = [
     heading: 'Website & Media',
     items: [
       { to: '/admin/content', label: 'Content Studio (All Cards)', permission: 'CONTENT' },
+      { to: '/admin/vision-mission', label: 'Vision & Mission', permission: 'CONTENT' },
       { to: '/admin/institutions', label: 'Institutions', permission: 'INSTITUTIONS' },
       { to: '/admin/programmes', label: 'Programmes', permission: 'PROGRAMMES' },
       { to: '/admin/campaigns', label: 'Campaigns', permission: 'CAMPAIGNS' },

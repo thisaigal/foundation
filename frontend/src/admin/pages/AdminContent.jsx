@@ -105,11 +105,35 @@ const makeSlug = (text) => String(text || '')
   .replace(/[^a-z0-9]+/g, '-')
   .replace(/^-|-$/g, '') || `item-${Date.now()}`;
 
-export default function AdminContent() {
+export default function AdminContent({ initialTab = 'posters' }) {
   const auth = useAuth();
-  const [active, setActive] = useState('posters');
+  const resolvedInitialTab = (() => {
+    try {
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (tabParam === 'posters' || tabParam === 'banner' || tabParam === 'vision' || tabParam === 'urgent') {
+        return tabParam;
+      }
+    } catch {
+      // ignore URL parsing errors
+    }
+    return initialTab;
+  })();
+  const [active, setActive] = useState(resolvedInitialTab);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    try {
+      const tabParam = new URLSearchParams(window.location.search).get('tab');
+      if (tabParam === 'posters' || tabParam === 'banner' || tabParam === 'vision' || tabParam === 'urgent') {
+        setActive(tabParam);
+        return;
+      }
+    } catch {
+      // ignore URL parsing errors
+    }
+    setActive(initialTab);
+  }, [initialTab]);
   const section = CARD_SECTIONS.find((item) => item.key === active);
   const items = section ? auth[section.key] : [];
   const [draft, setDraft] = useState(null);
