@@ -127,11 +127,11 @@ export default function AppRoutes() {
 
         <Route path="/contact" element={<Contact />} />
         <Route path="/faq" element={<FAQ />} />
-        <Route path="/privacy-policy" element={<PolicyPage title="Privacy Policy" />} />
-        <Route path="/terms" element={<PolicyPage title="Terms & Conditions" />} />
-        <Route path="/donation-policy" element={<PolicyPage title="Donation & Refund Policy" />} />
-        <Route path="/child-safeguarding" element={<PolicyPage title="Child Safeguarding Policy" />} />
-        <Route path="/accessibility" element={<PolicyPage title="Accessibility Statement" />} />
+        <Route path="/privacy-policy" element={<PolicyPage title="Privacy Policy" policyKey="privacy-policy" />} />
+        <Route path="/terms" element={<PolicyPage title="Terms & Conditions" policyKey="terms" />} />
+        <Route path="/donation-policy" element={<PolicyPage title="Donation & Refund Policy" policyKey="donation-policy" />} />
+        <Route path="/child-safeguarding" element={<PolicyPage title="Child Safeguarding Policy" policyKey="child-safeguarding" />} />
+        <Route path="/accessibility" element={<PolicyPage title="Accessibility Statement" policyKey="accessibility" />} />
 
         {/* Authentication Pages */}
         <Route path="/login" element={<LoginPage />} />
@@ -176,6 +176,7 @@ export default function AppRoutes() {
         <Route path="vision-mission" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminContent initialTab="vision" /></ProtectedRoute>} />
         <Route path="partners-network" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminContent initialTab="partners" /></ProtectedRoute>} />
         <Route path="annual-reports" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminContent initialTab="annual_reports" /></ProtectedRoute>} />
+        <Route path="policies" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminContent initialTab="policies" /></ProtectedRoute>} />
         <Route path="urgent-donations" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="HELP_REQUESTS"><AdminUrgentDonations /></ProtectedRoute>} />
         <Route path="help-requests" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="HELP_REQUESTS"><AdminHelpRequests /></ProtectedRoute>} />
         <Route path="assistance-requests" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="ASSISTANCE_INTAKE"><AdminAssistanceRequests /></ProtectedRoute>} />

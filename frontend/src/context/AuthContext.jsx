@@ -3,7 +3,7 @@ import { authService } from '../services/authService';
 import { donationService } from '../services/donationService';
 import { supabaseDataService } from '../services/supabaseDataService';
 import { isSupabaseConfigured, supabase } from '../lib/supabaseClient';
-import { PROGRAMMES, INSTITUTIONS, CAMPAIGNS, NEWS_ITEMS, IMPACT_STATS, SUCCESS_STORIES, CHILDREN_PHOTOS, BANNER_POSTERS, URGENT_DONATION_REQUIREMENTS, DEFAULT_VISION_MISSION, DEFAULT_PARTNER_NETWORK, DEFAULT_ANNUAL_REPORTS } from '../data/platformData';
+import { PROGRAMMES, INSTITUTIONS, CAMPAIGNS, NEWS_ITEMS, IMPACT_STATS, SUCCESS_STORIES, CHILDREN_PHOTOS, BANNER_POSTERS, URGENT_DONATION_REQUIREMENTS, DEFAULT_VISION_MISSION, DEFAULT_PARTNER_NETWORK, DEFAULT_ANNUAL_REPORTS, DEFAULT_POLICIES } from '../data/platformData';
 import { HELP_REQUESTS, ACTIVITIES } from '../data/helpData';
 import {
   ROLES,
@@ -111,9 +111,10 @@ export function AuthProvider({ children }) {
   });
   const [bannerPosters, setBannerPosters] = persisted('bannerPosters', BANNER_POSTERS);
   const [urgentDonations, setUrgentDonations] = persisted('urgentDonations', URGENT_DONATION_REQUIREMENTS);
-  const [visionMission, setVisionMission] = persisted('visionMission', DEFAULT_VISION_MISSION);
+  const [visionMission, setVisionMission] = persisted('visionMission_v2', DEFAULT_VISION_MISSION);
   const [partnerNetwork, setPartnerNetwork] = persisted('partnerNetwork', DEFAULT_PARTNER_NETWORK);
-  const [annualReports, setAnnualReports] = persisted('annualReports', DEFAULT_ANNUAL_REPORTS);
+  const [annualReports, setAnnualReports] = persisted('annualReports_v2', DEFAULT_ANNUAL_REPORTS);
+  const [policiesContent, setPoliciesContent] = persisted('policies_content_v1', DEFAULT_POLICIES);
 
   const [donations, setDonations] = persisted('donations_v2', SEEDED_DONATIONS);
   const [usedPaymentIds, setUsedPaymentIds] = persisted('used_payment_ids', ['PAY-GW-1001']);
@@ -304,13 +305,14 @@ export function AuthProvider({ children }) {
         supabaseDataService.fetchSiteSetting('urgent_donations'),
         supabaseDataService.fetchSiteSetting('vision_mission'),
         supabaseDataService.fetchSiteSetting('partner_network'),
-        supabaseDataService.fetchSiteSetting('annual_reports')
+        supabaseDataService.fetchSiteSetting('annual_reports'),
+        supabaseDataService.fetchSiteSetting('policies_content')
       ]).then((results) => {
         if (!mounted) return;
         const [
           progRes, instRes, campRes, newsRes, impactRes, helpRes, actRes,
           galleryRes, storiesRes, bannerRes, postersRes, urgentRes, visionRes,
-          partnersRes, reportsRes
+          partnersRes, reportsRes, policiesRes
         ] = results;
         if (progRes.status === 'fulfilled' && progRes.value?.length) setProgrammes(progRes.value);
         if (instRes.status === 'fulfilled' && instRes.value?.length) setInstitutions(instRes.value);
@@ -329,6 +331,9 @@ export function AuthProvider({ children }) {
         }
         if (partnersRes.status === 'fulfilled' && Array.isArray(partnersRes.value)) setPartnerNetwork(partnersRes.value);
         if (reportsRes.status === 'fulfilled' && Array.isArray(reportsRes.value)) setAnnualReports(reportsRes.value);
+        if (policiesRes.status === 'fulfilled' && policiesRes.value && typeof policiesRes.value === 'object') {
+          setPoliciesContent({ ...DEFAULT_POLICIES, ...policiesRes.value });
+        }
         results.forEach((result) => {
           if (result.status === 'rejected') console.error('Supabase public content hydration failed:', result.reason);
         });
@@ -1010,6 +1015,7 @@ export function AuthProvider({ children }) {
         visionMission, setVisionMission,
         partnerNetwork, setPartnerNetwork,
         annualReports, setAnnualReports,
+        policiesContent, setPoliciesContent,
         donations, setDonations,
         refreshMyDonations,
         createDonationOrder,

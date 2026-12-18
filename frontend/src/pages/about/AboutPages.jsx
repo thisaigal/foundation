@@ -1,7 +1,7 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { DEFAULT_VISION_MISSION } from '../../data/platformData';
+import { CHRONOLOGICAL_MILESTONES, DEFAULT_VISION_MISSION } from '../../data/platformData';
 
 function PageBanner({ title, subtitle }) {
   return (
@@ -15,20 +15,42 @@ function PageBanner({ title, subtitle }) {
 }
 
 export function OurStory() {
+  const { visionMission } = useAuth();
+  const vm = { ...DEFAULT_VISION_MISSION, ...(visionMission || {}) };
+
   return (
     <div>
-      <PageBanner title="Our Story" subtitle="From grassroots relief in Villuppuram to an integrated humanitarian platform." />
+      <PageBanner title="Our Story &amp; Strategic Architecture" subtitle={vm.motto || 'Ensuring the Empowerment and Dignity for All.'} />
       <div className="container py-5">
-        <p className="lead">
-          Founded to ensure empowerment and dignity for all, our work spans women’s rights advocacy,
-          child welfare, vocational skill building, rural farmer collectives, and emergency relief.
-        </p>
-        <div className="row g-4 mt-2">
+        <div className="card ngo-card p-4 mb-4">
+          <span className="text-ngo-secondary fw-bold text-uppercase small mb-1">{vm.edgeFramework || 'EDGE Architecture'}</span>
+          <h3 className="fw-bold text-ngo-primary mb-2">{vm.aboutHeadline}</h3>
+          <p className="text-muted mb-2">{vm.aboutDescription}</p>
+          <p className="small text-muted mb-0">
+            <strong>Operational Philosophy:</strong> {vm.operationalPhilosophy}
+          </p>
+        </div>
+
+        <h4 className="fw-bold text-ngo-primary mb-3">Chronological Track Record of Impact (2022–2026)</h4>
+        <div className="row g-3 mb-5">
+          {CHRONOLOGICAL_MILESTONES.map((item) => (
+            <div key={item.year} className="col-md-6">
+              <div className="card ngo-card p-4 h-100">
+                <span className="badge bg-ngo-secondary align-self-start mb-2">{item.year}</span>
+                <h6 className="fw-bold text-ngo-primary">{item.title}</h6>
+                <p className="small text-muted mb-0">{item.summary}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <h4 className="fw-bold text-ngo-primary mb-3">Grassroots Field Activity Reports</h4>
+        <div className="row g-4 mt-1">
           <div className="col-md-6">
-            <img src="/images/thisaigal/Activity_Report_Page1.jpeg" alt="Activity Report Page 1" className="img-fluid rounded border shadow-sm" />
+            <img src="/images/thisaigal/Activity_Report_Page1.jpeg" alt="ThisaiGal Activities Overview" className="img-fluid rounded border shadow-sm" />
           </div>
           <div className="col-md-6">
-            <img src="/images/thisaigal/Activity_Report_Page2.jpeg" alt="Activity Report Page 2" className="img-fluid rounded border shadow-sm" />
+            <img src="/images/thisaigal/Activity_Report_Page2.jpeg" alt="ThisaiGal Programmes and Women Empowerment" className="img-fluid rounded border shadow-sm" />
           </div>
         </div>
       </div>
@@ -39,12 +61,29 @@ export function OurStory() {
 export function VisionMission() {
   const { visionMission } = useAuth();
   const vm = { ...DEFAULT_VISION_MISSION, ...(visionMission || {}) };
+  const objectives = Array.isArray(vm.objectives) && vm.objectives.length
+    ? vm.objectives
+    : DEFAULT_VISION_MISSION.objectives;
 
   return (
     <div>
-      <PageBanner title="Vision &amp; Mission" subtitle="Guided by compassion, accountability, and sustainable development." />
+      <PageBanner title="Vision, Mission &amp; Core Objectives" subtitle={vm.motto || 'Ensuring the Empowerment and Dignity for All.'} />
       <div className="container py-5">
-        <div className="row g-4">
+        <div className="card ngo-card p-4 mb-4 border-start border-4 border-success bg-light">
+          <div className="row g-3 align-items-center">
+            <div className="col-md-8">
+              <span className="text-ngo-secondary fw-bold text-uppercase small">Trust Motto &amp; Pledge</span>
+              <h5 className="fw-bold text-ngo-primary mt-1 mb-1">&ldquo;{vm.motto || 'Ensuring the Empowerment and Dignity for All'}&rdquo;</h5>
+              <p className="small text-muted mb-0">{vm.pledge}</p>
+            </div>
+            <div className="col-md-4 d-flex gap-2 justify-content-md-end flex-wrap">
+              <Link to="/about/values" className="btn btn-outline-primary btn-sm">Core Values</Link>
+              <Link to="/about/governance" className="btn btn-ngo-primary btn-sm">Governance</Link>
+            </div>
+          </div>
+        </div>
+
+        <div className="row g-4 mb-5">
           <div className="col-md-6">
             <div className="card ngo-card p-4 h-100">
               <h3 className="fw-bold text-ngo-primary">{vm.visionTitle}</h3>
@@ -61,6 +100,18 @@ export function VisionMission() {
               </p>
             </div>
           </div>
+        </div>
+
+        <h4 className="fw-bold text-ngo-primary mb-3">Core Objectives (EDGE Strategic Framework)</h4>
+        <div className="row g-3">
+          {objectives.map((obj) => (
+            <div key={obj.id || obj.title} className="col-md-6 col-lg-4">
+              <div className="card ngo-card p-4 h-100">
+                <h6 className="fw-bold text-ngo-primary">{obj.title}</h6>
+                <p className="small text-muted mb-0">{obj.desc}</p>
+              </div>
+            </div>
+          ))}
         </div>
       </div>
     </div>
@@ -93,13 +144,13 @@ export function OurValues() {
 
 export function Leadership() {
   const desks = [
-    { title: 'Board of Directors', desc: 'Oversees institutional strategy, statutory compliance, and safeguarding policies.' },
-    { title: 'Governing Council', desc: 'Guides programme expansion across education, health, and rural livelihoods.' },
-    { title: 'Advisory Board', desc: 'Provides medical, legal, and educational expertise for CEDIS, SAYN, BCT, and SUGAM.' }
+    { title: 'Governing Board of Trustees', desc: 'Exercises fiduciary oversight, approves safeguarding and ethical stewardship charters, and guides long-term trust strategy.' },
+    { title: 'Executive Directorate', desc: 'Leads programme execution across Women Empowerment, Child Protection, SHG/JLG Federations, Youth Leadership, and Relief Drives.' },
+    { title: 'Grassroots Field Force & Advisory Desks', desc: 'Community social workers, legal literacy educators, and specialised centres (CEDIS, SAYN, BCT, SUGAM) delivering on-ground outcomes.' }
   ];
   return (
     <div>
-      <PageBanner title="Our Leadership &amp; Governance Bodies" subtitle="Board of Directors, Governing Council, and Advisory Board." />
+      <PageBanner title="Three-Tier Institutional Leadership" subtitle="Governing Board of Trustees, Executive Directorate, and Grassroots Field Force." />
       <div className="container py-5">
         <div className="row g-4">
           {desks.map((d) => (
@@ -117,17 +168,53 @@ export function Leadership() {
 }
 
 export function Governance() {
+  const pillars = [
+    {
+      title: 'Three-Tier Governance & Independent Audit',
+      desc: 'Financial records are maintained under double-entry bookkeeping and audited annually by an independent Chartered Accountant. Statutory charitable trust compliance is maintained without exposing sensitive internal registration identifiers online.'
+    },
+    {
+      title: 'Server-Verified Donation Lifecycle',
+      desc: 'Every online contribution creates a tracked order on our API backend, verifies payment signatures cryptographically via Razorpay before changing status to SUCCESS, and prevents duplicate payment processing.'
+    },
+    {
+      title: 'Privacy & Role-Based Security',
+      desc: 'User passwords are salted and cryptographically hashed, guest donations keep contact details private, administrative routes require verified authentication, and privileged Support Staff only access assigned modules.'
+    },
+    {
+      title: 'POSH ICC & Child Safeguarding Oversight',
+      desc: 'An Internal Complaints Committee (POSH Act, 2013) and Child Rights safeguarding standards protect women staff, volunteers, mothers, and children across all field activities and digital channels.'
+    }
+  ];
+
   return (
     <div>
-      <PageBanner title="Transparency &amp; Governance" subtitle="Section 80G compliance, audited fund utilization, and safeguarding." />
+      <PageBanner title="Transparency, Governance &amp; Security" subtitle="Section 80G trust compliance, independent auditing, safeguarding, and verified platform security." />
       <div className="container py-5">
-        <div className="card ngo-card p-4">
-          <h4 className="fw-bold text-ngo-primary">Accountability Commitments</h4>
-          <p className="text-muted">
-            All online donations undergo server-side signature verification before updating campaign
-            totals. Annual reports and statutory disclosures are published openly.
+        <div className="row g-4 mb-4">
+          {pillars.map((item) => (
+            <div key={item.title} className="col-md-6">
+              <div className="card ngo-card p-4 h-100">
+                <h5 className="fw-bold text-ngo-primary mb-2">{item.title}</h5>
+                <p className="small text-muted mb-0">{item.desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="card ngo-card p-4 bg-light">
+          <h5 className="fw-bold text-ngo-primary mb-2">Public Reports &amp; Governance Policies</h5>
+          <p className="small text-muted mb-3">
+            Review our audited annual activity disclosures and five core statutory &amp; safety policies:
           </p>
-          <Link to="/impact/reports" className="btn btn-ngo-primary btn-sm align-self-start">View Annual Reports</Link>
+          <div className="d-flex flex-wrap gap-2">
+            <Link to="/impact/reports" className="btn btn-ngo-primary btn-sm">Annual Reports</Link>
+            <Link to="/privacy-policy" className="btn btn-outline-primary btn-sm">Privacy Policy</Link>
+            <Link to="/terms" className="btn btn-outline-primary btn-sm">Terms &amp; Conditions</Link>
+            <Link to="/donation-policy" className="btn btn-outline-primary btn-sm">Donation &amp; Refund Policy</Link>
+            <Link to="/child-safeguarding" className="btn btn-outline-primary btn-sm">Child Safeguarding</Link>
+            <Link to="/accessibility" className="btn btn-outline-primary btn-sm">Accessibility</Link>
+          </div>
         </div>
       </div>
     </div>

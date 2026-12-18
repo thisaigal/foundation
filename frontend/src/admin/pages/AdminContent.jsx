@@ -4,6 +4,7 @@ import {
   BANNER_POSTERS,
   DEFAULT_ANNUAL_REPORTS,
   DEFAULT_PARTNER_NETWORK,
+  DEFAULT_POLICIES,
   DEFAULT_VISION_MISSION,
   URGENT_DONATION_REQUIREMENTS
 } from '../../data/platformData';
@@ -118,12 +119,21 @@ const VALID_TABS = new Set([
   'urgent',
   'partners',
   'annual_reports',
+  'policies',
   'institutions',
   'programmes',
   'campaigns',
   'news',
   'activities'
 ]);
+
+const POLICY_KEYS = [
+  { key: 'privacy-policy', label: 'Privacy Policy' },
+  { key: 'terms', label: 'Terms & Conditions' },
+  { key: 'donation-policy', label: 'Donation & Refund Policy' },
+  { key: 'child-safeguarding', label: 'Child Safeguarding Policy' },
+  { key: 'accessibility', label: 'Accessibility Statement' }
+];
 
 function Field({ label, ...props }) {
   return (
@@ -178,6 +188,8 @@ export default function AdminContent({ initialTab = 'posters' }) {
   const [annualReportDraft, setAnnualReportDraft] = useState(null);
   const [visionDraft, setVisionDraft] = useState(null);
   const [valueDraft, setValueDraft] = useState({ id: '', title: '', desc: '' });
+  const [selectedPolicyKey, setSelectedPolicyKey] = useState('privacy-policy');
+  const [policyDraft, setPolicyDraft] = useState(null);
   const [saving, setSaving] = useState(false);
   const [rotationSeconds, setRotationSeconds] = useState(auth.homeBanner?.rotationSeconds || 3);
   const [autoRotate, setAutoRotate] = useState(auth.homeBanner?.autoRotate !== false);
@@ -694,6 +706,72 @@ export default function AdminContent({ initialTab = 'posters' }) {
     }
   };
 
+  const currentPolicies = { ...DEFAULT_POLICIES, ...(auth.policiesContent || {}) };
+  const activePolicy = policyDraft || {
+    ...DEFAULT_POLICIES[selectedPolicyKey],
+    ...(currentPolicies[selectedPolicyKey] || {})
+  };
+
+  const selectPolicyForEdit = (key) => {
+    setSelectedPolicyKey(key);
+    setPolicyDraft({
+      ...DEFAULT_POLICIES[key],
+      ...(currentPolicies[key] || {})
+    });
+    setError('');
+  };
+
+  const savePolicyDocument = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const nextDoc = {
+        ...activePolicy,
+        title: String(activePolicy.title || '').trim(),
+        subtitle: String(activePolicy.subtitle || '').trim(),
+        lastUpdated: String(activePolicy.lastUpdated || '').trim(),
+        processSteps: Array.isArray(activePolicy.processSteps)
+          ? activePolicy.processSteps.map((s) => String(s || '').trim()).filter(Boolean)
+          : String(activePolicy.processSteps || '').split('\n').map((s) => s.trim()).filter(Boolean),
+        sections: (Array.isArray(activePolicy.sections) ? activePolicy.sections : [])
+          .map((sec) => ({
+            heading: String(sec?.heading || '').trim(),
+            body: String(sec?.body || '').trim()
+          }))
+          .filter((sec) => sec.heading || sec.body)
+      };
+      const updatedMap = {
+        ...currentPolicies,
+        [selectedPolicyKey]: nextDoc
+      };
+      const saved = await supabaseDataService.saveSiteSetting('policies_content', updatedMap);
+      const resolved = { ...DEFAULT_POLICIES, ...(saved && typeof saved === 'object' ? saved : updatedMap) };
+      auth.setPoliciesContent(resolved);
+      setPolicyDraft(resolved[selectedPolicyKey]);
+      auth.recordAudit?.('POLICY_UPDATED', 'SiteSettings', `Updated ${selectedPolicyKey} policy page.`);
+      notify(`${nextDoc.title} updated on public website.`);
+    } catch (saveError) {
+      setError(saveError.message || 'Could not save policy content.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const resetPoliciesToDefaults = async () => {
+    setSaving(true);
+    try {
+      const saved = await supabaseDataService.saveSiteSetting('policies_content', DEFAULT_POLICIES);
+      const resolved = { ...DEFAULT_POLICIES, ...(saved && typeof saved === 'object' ? saved : {}) };
+      auth.setPoliciesContent(resolved);
+      setPolicyDraft(resolved[selectedPolicyKey]);
+      notify('All five governance & safety policies restored to defaults.');
+    } catch (saveError) {
+      setError(saveError.message || 'Could not restore default policies.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const banner = draft || auth.homeBanner;
   const activePosterCount = orderedPosters.filter((p) => p.active !== false).length;
 
@@ -729,6 +807,9 @@ export default function AdminContent({ initialTab = 'posters' }) {
         <button type="button" className={`btn ${active === 'annual_reports' ? 'btn-ngo-primary' : 'btn-outline-secondary'}`} onClick={() => switchTab('annual_reports')}>
           Annual Reports ({annualReportItems.length})
         </button>
+        <button type="button" className={`btn ${active === 'policies' ? 'btn-ngo-primary' : 'btn-outline-secondary'}`} onClick={() => switchTab('policies')}>
+          Governance Policies (5)
+        </button>
         {CARD_SECTIONS.map((item) => (
           <button
             type="button"
@@ -740,6 +821,126 @@ export default function AdminContent({ initialTab = 'posters' }) {
           </button>
         ))}
       </div>
+
+      {active === 'policies' && (
+        <div>
+          <div className="card ngo-card p-3 mb-4 d-flex flex-row justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+              <h5 className="fw-bold text-ngo-primary mb-0">Governance, Legal &amp; Safeguarding Policies</h5>
+              <div className="small text-muted">Edit Privacy Policy, Terms &amp; Conditions, Donation &amp; Refund Policy, Child Safeguarding, and Accessibility Statement.</div>
+            </div>
+            <button type="button" className="btn btn-outline-secondary btn-sm" disabled={saving} onClick={resetPoliciesToDefaults}>
+              Reset All Policies to Defaults
+            </button>
+          </div>
+
+          <div className="d-flex flex-wrap gap-2 mb-4">
+            {POLICY_KEYS.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                className={`btn btn-sm ${selectedPolicyKey === item.key ? 'btn-ngo-teal' : 'btn-outline-primary'}`}
+                onClick={() => selectPolicyForEdit(item.key)}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+
+          <form className="card ngo-card p-4" onSubmit={savePolicyDocument}>
+            <div className="row g-3">
+              <div className="col-md-5">
+                <Field
+                  label="Policy Title *"
+                  required
+                  value={activePolicy.title || ''}
+                  onChange={(e) => setPolicyDraft({ ...activePolicy, title: e.target.value })}
+                />
+              </div>
+              <div className="col-md-3">
+                <Field
+                  label="Last Reviewed"
+                  value={activePolicy.lastUpdated || ''}
+                  onChange={(e) => setPolicyDraft({ ...activePolicy, lastUpdated: e.target.value })}
+                />
+              </div>
+              <div className="col-md-4">
+                <Field
+                  label="Subtitle"
+                  value={activePolicy.subtitle || ''}
+                  onChange={(e) => setPolicyDraft({ ...activePolicy, subtitle: e.target.value })}
+                />
+              </div>
+              <div className="col-12">
+                <label className="form-label small fw-semibold w-100">
+                  Verified Process &amp; Security Safeguard Steps (one step per line)
+                  <textarea
+                    rows="4"
+                    className="form-control mt-1"
+                    value={Array.isArray(activePolicy.processSteps) ? activePolicy.processSteps.join('\n') : (activePolicy.processSteps || '')}
+                    onChange={(e) => setPolicyDraft({ ...activePolicy, processSteps: e.target.value.split('\n') })}
+                  />
+                </label>
+              </div>
+              <div className="col-12">
+                <div className="d-flex justify-content-between align-items-center mb-2">
+                  <span className="small fw-semibold">Policy Sections</span>
+                  <button
+                    type="button"
+                    className="btn btn-outline-primary btn-sm"
+                    onClick={() => setPolicyDraft({
+                      ...activePolicy,
+                      sections: [...(activePolicy.sections || []), { heading: '', body: '' }]
+                    })}
+                  >
+                    + Add Section
+                  </button>
+                </div>
+                <div className="d-grid gap-3">
+                  {(activePolicy.sections || []).map((sec, idx) => (
+                    <div key={idx} className="p-3 rounded border bg-light">
+                      <div className="d-flex justify-content-between align-items-center gap-2 mb-2">
+                        <input
+                          className="form-control form-control-sm fw-semibold"
+                          placeholder="Section Heading"
+                          value={sec.heading || ''}
+                          onChange={(e) => {
+                            const nextSecs = (activePolicy.sections || []).map((s, i) => (i === idx ? { ...s, heading: e.target.value } : s));
+                            setPolicyDraft({ ...activePolicy, sections: nextSecs });
+                          }}
+                        />
+                        <button
+                          type="button"
+                          className="btn btn-outline-danger btn-sm"
+                          onClick={() => {
+                            const nextSecs = (activePolicy.sections || []).filter((_, i) => i !== idx);
+                            setPolicyDraft({ ...activePolicy, sections: nextSecs });
+                          }}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                      <textarea
+                        rows="3"
+                        className="form-control form-control-sm"
+                        placeholder="Section body paragraphs (never include private bank accounts or sensitive tax numbers)..."
+                        value={sec.body || ''}
+                        onChange={(e) => {
+                          const nextSecs = (activePolicy.sections || []).map((s, i) => (i === idx ? { ...s, body: e.target.value } : s));
+                          setPolicyDraft({ ...activePolicy, sections: nextSecs });
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+            <button type="submit" className="btn btn-ngo-primary mt-3" disabled={saving}>
+              {saving ? 'Saving...' : `Publish ${activePolicy.title || 'Policy'}`}
+            </button>
+          </form>
+        </div>
+      )}
 
       {active === 'posters' && (
         <div>
@@ -936,6 +1137,31 @@ export default function AdminContent({ initialTab = 'posters' }) {
                       className="form-control mt-1"
                       value={(visionDraft || currentVisionMission).aboutDescription || ''}
                       onChange={(e) => setVisionDraft({ ...(visionDraft || currentVisionMission), aboutDescription: e.target.value })}
+                    />
+                  </label>
+                </div>
+                <div className="col-md-6">
+                  <Field
+                    label="Trust Motto"
+                    value={(visionDraft || currentVisionMission).motto || ''}
+                    onChange={(e) => setVisionDraft({ ...(visionDraft || currentVisionMission), motto: e.target.value })}
+                  />
+                </div>
+                <div className="col-md-6">
+                  <Field
+                    label="Trust Pledge"
+                    value={(visionDraft || currentVisionMission).pledge || ''}
+                    onChange={(e) => setVisionDraft({ ...(visionDraft || currentVisionMission), pledge: e.target.value })}
+                  />
+                </div>
+                <div className="col-12">
+                  <label className="form-label small fw-semibold w-100">
+                    Operational Philosophy
+                    <textarea
+                      rows="2"
+                      className="form-control mt-1"
+                      value={(visionDraft || currentVisionMission).operationalPhilosophy || ''}
+                      onChange={(e) => setVisionDraft({ ...(visionDraft || currentVisionMission), operationalPhilosophy: e.target.value })}
                     />
                   </label>
                 </div>
