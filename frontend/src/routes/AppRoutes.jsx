@@ -174,6 +174,8 @@ export default function AppRoutes() {
         <Route index element={<Dashboard />} />
         <Route path="content" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminContent initialTab="posters" /></ProtectedRoute>} />
         <Route path="vision-mission" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminContent initialTab="vision" /></ProtectedRoute>} />
+        <Route path="partners-network" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminContent initialTab="partners" /></ProtectedRoute>} />
+        <Route path="annual-reports" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="CONTENT"><AdminContent initialTab="annual_reports" /></ProtectedRoute>} />
         <Route path="urgent-donations" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="HELP_REQUESTS"><AdminUrgentDonations /></ProtectedRoute>} />
         <Route path="help-requests" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="HELP_REQUESTS"><AdminHelpRequests /></ProtectedRoute>} />
         <Route path="assistance-requests" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="ASSISTANCE_INTAKE"><AdminAssistanceRequests /></ProtectedRoute>} />

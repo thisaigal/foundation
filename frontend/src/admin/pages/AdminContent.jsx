@@ -1,6 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { BANNER_POSTERS, DEFAULT_VISION_MISSION, URGENT_DONATION_REQUIREMENTS } from '../../data/platformData';
+import {
+  BANNER_POSTERS,
+  DEFAULT_ANNUAL_REPORTS,
+  DEFAULT_PARTNER_NETWORK,
+  DEFAULT_VISION_MISSION,
+  URGENT_DONATION_REQUIREMENTS
+} from '../../data/platformData';
 import { sanitizeImageUrl, sanitizeNavigationLink } from '../../utils/security';
 import { supabaseDataService } from '../../services/supabaseDataService';
 import ImageInput from '../components/ImageInput';
@@ -90,6 +96,35 @@ const EMPTY_URGENT_CARD = {
   active: true
 };
 
+const EMPTY_PARTNER_ITEM = {
+  id: '',
+  name: '',
+  category: '',
+  url: ''
+};
+
+const EMPTY_ANNUAL_REPORT = {
+  id: '',
+  fiscalYear: '',
+  title: '',
+  summary: '',
+  documentUrl: ''
+};
+
+const VALID_TABS = new Set([
+  'posters',
+  'banner',
+  'vision',
+  'urgent',
+  'partners',
+  'annual_reports',
+  'institutions',
+  'programmes',
+  'campaigns',
+  'news',
+  'activities'
+]);
+
 function Field({ label, ...props }) {
   return (
     <label className="form-label small fw-semibold mb-2 w-100">
@@ -110,7 +145,7 @@ export default function AdminContent({ initialTab = 'posters' }) {
   const resolvedInitialTab = (() => {
     try {
       const tabParam = new URLSearchParams(window.location.search).get('tab');
-      if (tabParam === 'posters' || tabParam === 'banner' || tabParam === 'vision' || tabParam === 'urgent') {
+      if (tabParam && VALID_TABS.has(tabParam)) {
         return tabParam;
       }
     } catch {
@@ -125,7 +160,7 @@ export default function AdminContent({ initialTab = 'posters' }) {
   useEffect(() => {
     try {
       const tabParam = new URLSearchParams(window.location.search).get('tab');
-      if (tabParam === 'posters' || tabParam === 'banner' || tabParam === 'vision' || tabParam === 'urgent') {
+      if (tabParam && VALID_TABS.has(tabParam)) {
         setActive(tabParam);
         return;
       }
@@ -139,6 +174,8 @@ export default function AdminContent({ initialTab = 'posters' }) {
   const [draft, setDraft] = useState(null);
   const [posterDraft, setPosterDraft] = useState(null);
   const [urgentDraft, setUrgentDraft] = useState(null);
+  const [partnerDraft, setPartnerDraft] = useState(null);
+  const [annualReportDraft, setAnnualReportDraft] = useState(null);
   const [visionDraft, setVisionDraft] = useState(null);
   const [valueDraft, setValueDraft] = useState({ id: '', title: '', desc: '' });
   const [saving, setSaving] = useState(false);
@@ -147,6 +184,8 @@ export default function AdminContent({ initialTab = 'posters' }) {
 
   const orderedPosters = [...(auth.bannerPosters || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
   const urgentCards = auth.urgentDonations || [];
+  const partnerItems = auth.partnerNetwork || [];
+  const annualReportItems = auth.annualReports || [];
   const currentVisionMission = { ...DEFAULT_VISION_MISSION, ...(auth.visionMission || {}) };
 
   useEffect(() => {
@@ -168,6 +207,8 @@ export default function AdminContent({ initialTab = 'posters' }) {
     setDraft(null);
     setPosterDraft(null);
     setUrgentDraft(null);
+    setPartnerDraft(null);
+    setAnnualReportDraft(null);
     if (key === 'vision') {
       setVisionDraft({ ...DEFAULT_VISION_MISSION, ...(auth.visionMission || {}) });
     }
@@ -180,11 +221,14 @@ export default function AdminContent({ initialTab = 'posters' }) {
       setDraft({
         id: null,
         code: '',
+        slug: '',
         name: '',
         tagline: '',
         location: 'Villuppuram, Tamil Nadu',
         contactEmail: '',
+        contactPhone: '',
         introduction: '',
+        missionObjectives: '',
         services: '',
         activities: '',
         heroImageUrl: '/images/thisaigal/thisaigal_tanuvas_seminar.jpeg'
@@ -192,10 +236,15 @@ export default function AdminContent({ initialTab = 'posters' }) {
     } else if (active === 'programmes') {
       setDraft({
         id: null,
+        slug: '',
         title: '',
         shortDescription: '',
         overview: '',
+        problemsAddressed: '',
+        objectives: '',
+        activitiesServices: '',
         targetBeneficiaries: '',
+        implementationApproach: '',
         heroImageUrl: '/images/community/community-food-support.jpg',
         published: true
       });
@@ -251,10 +300,14 @@ export default function AdminContent({ initialTab = 'posters' }) {
         const payload = {
           ...draft,
           code: cleanCode,
-          slug: draft.slug || makeSlug(cleanCode),
+          slug: String(draft.slug || '').trim() || makeSlug(cleanCode),
           name: cleanName,
           tagline: String(draft.tagline || '').trim(),
           location: String(draft.location || 'Villuppuram, Tamil Nadu').trim(),
+          contactEmail: String(draft.contactEmail || '').trim(),
+          contactPhone: String(draft.contactPhone || '').trim(),
+          introduction: String(draft.introduction || '').trim(),
+          missionObjectives: String(draft.missionObjectives || '').trim(),
           heroImageUrl: sanitizeImageUrl(draft.heroImageUrl || draft.image, section.fallbackImage)
         };
         saved = isNew
@@ -268,8 +321,14 @@ export default function AdminContent({ initialTab = 'posters' }) {
         const payload = {
           ...draft,
           title: cleanTitle,
-          slug: draft.slug || `${makeSlug(cleanTitle)}-${isNew ? Date.now() : ''}`.replace(/-$/, ''),
+          slug: String(draft.slug || '').trim() || `${makeSlug(cleanTitle)}${isNew ? `-${Date.now()}` : ''}`,
           shortDescription: String(draft.shortDescription || '').trim(),
+          overview: String(draft.overview || '').trim(),
+          problemsAddressed: String(draft.problemsAddressed || '').trim(),
+          objectives: String(draft.objectives || '').trim(),
+          activitiesServices: String(draft.activitiesServices || '').trim(),
+          targetBeneficiaries: String(draft.targetBeneficiaries || '').trim(),
+          implementationApproach: String(draft.implementationApproach || '').trim(),
           heroImageUrl: sanitizeImageUrl(draft.heroImageUrl, section.fallbackImage),
           published: draft.published !== false
         };
@@ -544,6 +603,97 @@ export default function AdminContent({ initialTab = 'posters' }) {
     }
   };
 
+  const savePartnersList = async (nextPartners, successMessage) => {
+    setSaving(true);
+    try {
+      const saved = await supabaseDataService.saveSiteSetting('partner_network', nextPartners);
+      const resolved = Array.isArray(saved) ? saved : nextPartners;
+      auth.setPartnerNetwork(resolved);
+      auth.recordAudit?.('PARTNER_NETWORK_UPDATED', 'SiteSettings', successMessage);
+      notify(successMessage);
+      return true;
+    } catch (saveError) {
+      setError(saveError.message || 'Could not save Partner & Institutional Network.');
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const savePartnerItem = async (e) => {
+    e.preventDefault();
+    if (!partnerDraft?.name?.trim()) {
+      setError('Partner organisation name is required.');
+      return;
+    }
+    const isNew = !partnerDraft.id;
+    const normalized = {
+      id: isNew ? `partner-${Date.now()}` : partnerDraft.id,
+      name: partnerDraft.name.trim(),
+      category: String(partnerDraft.category || '').trim(),
+      url: partnerDraft.url?.trim() ? sanitizeNavigationLink(partnerDraft.url, '') : ''
+    };
+    const next = isNew
+      ? [...partnerItems, normalized]
+      : partnerItems.map((item) => (item.id === normalized.id ? normalized : item));
+    if (await savePartnersList(next, isNew ? 'Partner added to Collaborations network.' : 'Partner updated.')) {
+      setPartnerDraft(null);
+    }
+  };
+
+  const deletePartnerItem = async (id) => {
+    const next = partnerItems.filter((item) => item.id !== id);
+    if (await savePartnersList(next, 'Partner removed from network.')) {
+      if (partnerDraft?.id === id) setPartnerDraft(null);
+    }
+  };
+
+  const saveAnnualReportsList = async (nextReports, successMessage) => {
+    setSaving(true);
+    try {
+      const saved = await supabaseDataService.saveSiteSetting('annual_reports', nextReports);
+      const resolved = Array.isArray(saved) ? saved : nextReports;
+      auth.setAnnualReports(resolved);
+      auth.recordAudit?.('ANNUAL_REPORTS_UPDATED', 'SiteSettings', successMessage);
+      notify(successMessage);
+      return true;
+    } catch (saveError) {
+      setError(saveError.message || 'Could not save Annual Reports.');
+      return false;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const saveAnnualReportItem = async (e) => {
+    e.preventDefault();
+    if (!annualReportDraft?.title?.trim() || !annualReportDraft?.summary?.trim()) {
+      setError('Report title and summary are required.');
+      return;
+    }
+    const isNew = !annualReportDraft.id;
+    const normalized = {
+      id: isNew ? `report-${Date.now()}` : annualReportDraft.id,
+      fiscalYear: String(annualReportDraft.fiscalYear || '').trim(),
+      title: annualReportDraft.title.trim(),
+      summary: annualReportDraft.summary.trim(),
+      documentUrl: annualReportDraft.documentUrl?.trim() ? sanitizeNavigationLink(annualReportDraft.documentUrl, '') : ''
+    };
+    const next = isNew
+      ? [normalized, ...annualReportItems]
+      : annualReportItems.map((item) => (item.id === normalized.id ? normalized : item));
+    if (await saveAnnualReportsList(next, isNew ? 'Annual report added to website.' : 'Annual report updated.')) {
+      setAnnualReportDraft(null);
+    }
+  };
+
+  const deleteAnnualReportItem = async (id) => {
+    const next = annualReportItems.filter((item) => item.id !== id);
+    if (await saveAnnualReportsList(next, 'Annual report deleted.')) {
+      if (annualReportDraft?.id === id) setAnnualReportDraft(null);
+    }
+  };
+
   const banner = draft || auth.homeBanner;
   const activePosterCount = orderedPosters.filter((p) => p.active !== false).length;
 
@@ -572,6 +722,12 @@ export default function AdminContent({ initialTab = 'posters' }) {
         </button>
         <button type="button" className={`btn ${active === 'urgent' ? 'btn-ngo-primary' : 'btn-outline-secondary'}`} onClick={() => switchTab('urgent')}>
           Urgent Donation cards ({urgentCards.length})
+        </button>
+        <button type="button" className={`btn ${active === 'partners' ? 'btn-ngo-primary' : 'btn-outline-secondary'}`} onClick={() => switchTab('partners')}>
+          Partner Network ({partnerItems.length})
+        </button>
+        <button type="button" className={`btn ${active === 'annual_reports' ? 'btn-ngo-primary' : 'btn-outline-secondary'}`} onClick={() => switchTab('annual_reports')}>
+          Annual Reports ({annualReportItems.length})
         </button>
         {CARD_SECTIONS.map((item) => (
           <button
@@ -897,6 +1053,187 @@ export default function AdminContent({ initialTab = 'posters' }) {
         </div>
       )}
 
+      {active === 'partners' && (
+        <div>
+          <div className="card ngo-card p-3 mb-4 d-flex flex-row justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+              <h5 className="fw-bold text-ngo-primary mb-0">Collaborations · Partner &amp; Institutional Network</h5>
+              <div className="small text-muted">Displayed in the Partner &amp; Institutional Network section on the Homepage.</div>
+            </div>
+            <div className="d-flex gap-2">
+              <button type="button" className="btn btn-ngo-primary btn-sm" onClick={() => setPartnerDraft({ ...EMPTY_PARTNER_ITEM })}>
+                + Add Partner
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline-secondary btn-sm"
+                onClick={() => savePartnersList(DEFAULT_PARTNER_NETWORK, 'Default Partner Network restored.')}
+              >
+                Reset defaults
+              </button>
+            </div>
+          </div>
+
+          <div className="row g-4">
+            <div className="col-lg-7">
+              <div className="row g-3">
+                {partnerItems.map((partner) => (
+                  <div className="col-md-6" key={partner.id || partner.name}>
+                    <div className="card ngo-card p-3 h-100 d-flex flex-column">
+                      {partner.category && (
+                        <span className="badge bg-light text-ngo-secondary border align-self-start mb-1">{partner.category}</span>
+                      )}
+                      <h5 className="fw-bold text-ngo-primary mb-1">{partner.name}</h5>
+                      {partner.url && <div className="small text-muted mb-2 text-truncate">{partner.url}</div>}
+                      <div className="d-flex gap-2 mt-auto pt-2">
+                        <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => setPartnerDraft({ ...EMPTY_PARTNER_ITEM, ...partner })}>Edit</button>
+                        <button type="button" className="btn btn-outline-danger btn-sm" disabled={saving} onClick={() => deletePartnerItem(partner.id)}>Delete</button>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+                {partnerItems.length === 0 && (
+                  <div className="col-12">
+                    <div className="card ngo-card p-4 text-muted">No partner organisations added yet.</div>
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="col-lg-5">
+              {partnerDraft ? (
+                <form className="card ngo-card p-4 sticky-top" style={{ top: 20 }} onSubmit={savePartnerItem}>
+                  <div className="d-flex justify-content-between align-items-center mb-3">
+                    <h4 className="fw-bold text-ngo-primary mb-0">{partnerDraft.id ? 'Edit Partner' : 'Add Partner'}</h4>
+                    <button type="button" className="btn-close" aria-label="Close" onClick={() => setPartnerDraft(null)} />
+                  </div>
+                  <Field
+                    label="Partner Organisation Name *"
+                    required
+                    value={partnerDraft.name || ''}
+                    onChange={(e) => setPartnerDraft({ ...partnerDraft, name: e.target.value })}
+                    placeholder="e.g. TANUVAS Training Centre"
+                  />
+                  <Field
+                    label="Category / Collaboration Role"
+                    value={partnerDraft.category || ''}
+                    onChange={(e) => setPartnerDraft({ ...partnerDraft, category: e.target.value })}
+                    placeholder="e.g. Skill & Livelihood Partner"
+                  />
+                  <Field
+                    label="Website or Page Link (optional)"
+                    value={partnerDraft.url || ''}
+                    onChange={(e) => setPartnerDraft({ ...partnerDraft, url: e.target.value })}
+                    placeholder="/get-involved/partnerships or https://..."
+                  />
+                  <div className="d-flex gap-2 mt-2">
+                    <button type="submit" className="btn btn-ngo-primary flex-grow-1" disabled={saving}>{partnerDraft.id ? 'Save Partner' : 'Add Partner'}</button>
+                    <button type="button" className="btn btn-outline-secondary" onClick={() => setPartnerDraft(null)}>Cancel</button>
+                  </div>
+                </form>
+              ) : (
+                <div className="card ngo-card p-4 text-muted">
+                  Click <strong>Edit</strong> on any partner card or <strong>+ Add Partner</strong> to manage Collaborations on the Homepage.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {active === 'annual_reports' && (
+        <div>
+          <div className="card ngo-card p-3 mb-4 d-flex flex-row justify-content-between align-items-center flex-wrap gap-2">
+            <div>
+              <h5 className="fw-bold text-ngo-primary mb-0">Annual Reports &amp; Audited Disclosures (/impact/reports)</h5>
+              <div className="small text-muted">Add, edit, attach PDF links, or delete annual reports shown on the Annual Reports page.</div>
+            </div>
+            <div className="d-flex gap-2">
+              <button type="button" className="btn btn-ngo-primary btn-sm" onClick={() => setAnnualReportDraft({ ...EMPTY_ANNUAL_REPORT })}>
+                + Add Annual Report
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline-secondary btn-sm"
+                onClick={() => saveAnnualReportsList(DEFAULT_ANNUAL_REPORTS, 'Default Annual Reports restored.')}
+              >
+                Reset defaults
+              </button>
+            </div>
+          </div>
+
+          <div className="row g-4">
+            <div className="col-lg-7">
+              <div className="d-grid gap-3">
+                {annualReportItems.map((rep) => (
+                  <div className="card ngo-card p-4" key={rep.id || rep.title}>
+                    {rep.fiscalYear && (
+                      <span className="badge bg-light text-ngo-secondary border align-self-start mb-2">{rep.fiscalYear}</span>
+                    )}
+                    <h5 className="fw-bold text-ngo-primary mb-1">{rep.title}</h5>
+                    <p className="small text-muted mb-2">{rep.summary}</p>
+                    {rep.documentUrl && <div className="small text-muted mb-2 text-truncate">Document: {rep.documentUrl}</div>}
+                    <div className="d-flex gap-2">
+                      <button type="button" className="btn btn-outline-primary btn-sm" onClick={() => setAnnualReportDraft({ ...EMPTY_ANNUAL_REPORT, ...rep })}>Edit</button>
+                      <button type="button" className="btn btn-outline-danger btn-sm" disabled={saving} onClick={() => deleteAnnualReportItem(rep.id)}>Delete</button>
+                    </div>
+                  </div>
+                ))}
+                {annualReportItems.length === 0 && (
+                  <div className="card ngo-card p-4 text-muted">No annual reports published yet. Click &ldquo;+ Add Annual Report&rdquo; to publish one.</div>
+                )}
+              </div>
+            </div>
+            <div className="col-lg-5">
+              {annualReportDraft ? (
+                <form className="card ngo-card p-4 sticky-top" style={{ top: 20 }} onSubmit={saveAnnualReportItem}>
+                  <div className="d-flex justify-content-between align-items-center mb-3">
+                    <h4 className="fw-bold text-ngo-primary mb-0">{annualReportDraft.id ? 'Edit Annual Report' : 'Add Annual Report'}</h4>
+                    <button type="button" className="btn-close" aria-label="Close" onClick={() => setAnnualReportDraft(null)} />
+                  </div>
+                  <Field
+                    label="Financial Year (e.g. 2025–2026)"
+                    value={annualReportDraft.fiscalYear || ''}
+                    onChange={(e) => setAnnualReportDraft({ ...annualReportDraft, fiscalYear: e.target.value })}
+                    placeholder="2025–2026"
+                  />
+                  <Field
+                    label="Report Title *"
+                    required
+                    value={annualReportDraft.title || ''}
+                    onChange={(e) => setAnnualReportDraft({ ...annualReportDraft, title: e.target.value })}
+                    placeholder="e.g. 2025–2026 Annual Activity & Impact Report"
+                  />
+                  <label className="form-label small fw-semibold w-100 mb-2">
+                    Summary / Audited Highlights *
+                    <textarea
+                      className="form-control mt-1"
+                      rows="4"
+                      required
+                      value={annualReportDraft.summary || ''}
+                      onChange={(e) => setAnnualReportDraft({ ...annualReportDraft, summary: e.target.value })}
+                    />
+                  </label>
+                  <Field
+                    label="Report PDF / Document URL (optional)"
+                    value={annualReportDraft.documentUrl || ''}
+                    onChange={(e) => setAnnualReportDraft({ ...annualReportDraft, documentUrl: e.target.value })}
+                    placeholder="https://... or /docs/annual-report-2025-26.pdf"
+                  />
+                  <div className="d-flex gap-2 mt-2">
+                    <button type="submit" className="btn btn-ngo-primary flex-grow-1" disabled={saving}>{annualReportDraft.id ? 'Save Report' : 'Publish Report'}</button>
+                    <button type="button" className="btn btn-outline-secondary" onClick={() => setAnnualReportDraft(null)}>Cancel</button>
+                  </div>
+                </form>
+              ) : (
+                <div className="card ngo-card p-4 text-muted">
+                  Click <strong>Edit</strong> on any report or <strong>+ Add Annual Report</strong> to manage public disclosures.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {active === 'urgent' && (
         <div>
           <div className="card ngo-card p-3 mb-4 d-flex flex-row justify-content-between align-items-center flex-wrap gap-2">
@@ -1089,10 +1426,54 @@ export default function AdminContent({ initialTab = 'posters' }) {
                   </label>
                   {active === 'institutions' && (
                     <>
-                      <Field label="Contact Email" value={draft.contactEmail || ''} onChange={(e) => setDraft({ ...draft, contactEmail: e.target.value })} />
+                      <Field label="URL Slug (e.g. cedis)" value={draft.slug || ''} onChange={(e) => setDraft({ ...draft, slug: e.target.value })} />
+                      <div className="row g-2">
+                        <div className="col-sm-6"><Field label="Contact Email" value={draft.contactEmail || ''} onChange={(e) => setDraft({ ...draft, contactEmail: e.target.value })} /></div>
+                        <div className="col-sm-6"><Field label="Contact Phone" value={draft.contactPhone || ''} onChange={(e) => setDraft({ ...draft, contactPhone: e.target.value })} /></div>
+                      </div>
                       <label className="form-label small fw-semibold w-100 mb-2">
                         Introduction
-                        <textarea className="form-control mt-1" rows="2" value={draft.introduction || ''} onChange={(e) => setDraft({ ...draft, introduction: e.target.value })} />
+                        <textarea className="form-control mt-1" rows="3" value={draft.introduction || ''} onChange={(e) => setDraft({ ...draft, introduction: e.target.value })} />
+                      </label>
+                      <label className="form-label small fw-semibold w-100 mb-2">
+                        Mission &amp; Objectives
+                        <textarea className="form-control mt-1" rows="2" value={draft.missionObjectives || ''} onChange={(e) => setDraft({ ...draft, missionObjectives: e.target.value })} />
+                      </label>
+                      <Field
+                        label="Services (comma-separated)"
+                        value={Array.isArray(draft.services) ? draft.services.join(', ') : (draft.services || '')}
+                        onChange={(e) => setDraft({ ...draft, services: e.target.value })}
+                      />
+                      <Field
+                        label="Key Activities (comma-separated)"
+                        value={Array.isArray(draft.activities) ? draft.activities.join(', ') : (draft.activities || '')}
+                        onChange={(e) => setDraft({ ...draft, activities: e.target.value })}
+                      />
+                    </>
+                  )}
+                  {active === 'programmes' && (
+                    <>
+                      <Field label="URL Slug" value={draft.slug || ''} onChange={(e) => setDraft({ ...draft, slug: e.target.value })} />
+                      <label className="form-label small fw-semibold w-100 mb-2">
+                        Overview <span className="text-muted fw-normal">(Enter for paragraphs)</span>
+                        <textarea className="form-control mt-1" rows="3" value={draft.overview || ''} onChange={(e) => setDraft({ ...draft, overview: e.target.value })} />
+                      </label>
+                      <label className="form-label small fw-semibold w-100 mb-2">
+                        Problems Addressed
+                        <textarea className="form-control mt-1" rows="2" value={draft.problemsAddressed || ''} onChange={(e) => setDraft({ ...draft, problemsAddressed: e.target.value })} />
+                      </label>
+                      <label className="form-label small fw-semibold w-100 mb-2">
+                        Objectives
+                        <textarea className="form-control mt-1" rows="2" value={draft.objectives || ''} onChange={(e) => setDraft({ ...draft, objectives: e.target.value })} />
+                      </label>
+                      <label className="form-label small fw-semibold w-100 mb-2">
+                        Activities &amp; Services
+                        <textarea className="form-control mt-1" rows="2" value={draft.activitiesServices || ''} onChange={(e) => setDraft({ ...draft, activitiesServices: e.target.value })} />
+                      </label>
+                      <Field label="Target Beneficiaries" value={draft.targetBeneficiaries || ''} onChange={(e) => setDraft({ ...draft, targetBeneficiaries: e.target.value })} />
+                      <label className="form-label small fw-semibold w-100 mb-2">
+                        Implementation Approach
+                        <textarea className="form-control mt-1" rows="2" value={draft.implementationApproach || ''} onChange={(e) => setDraft({ ...draft, implementationApproach: e.target.value })} />
                       </label>
                     </>
                   )}

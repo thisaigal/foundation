@@ -1,5 +1,7 @@
 import React from 'react';
 import { useAuth } from '../../context/AuthContext';
+import { DEFAULT_ANNUAL_REPORTS } from '../../data/platformData';
+import { sanitizeNavigationLink } from '../../utils/security';
 
 export function ImpactOverview() {
   const { impactStats, stories } = useAuth();
@@ -62,13 +64,46 @@ export function SuccessStories() {
 }
 
 export function AnnualReports() {
+  const { annualReports } = useAuth();
+  const reports = Array.isArray(annualReports) ? annualReports : DEFAULT_ANNUAL_REPORTS;
+
   return (
     <div className="container py-5">
       <h1 className="fw-bold text-ngo-primary mb-4">Annual Reports &amp; Audited Disclosures</h1>
-      <div className="card ngo-card p-4">
-        <h5>2025–2026 Annual Activity &amp; Impact Report</h5>
-        <p className="text-muted">Official activity documentation covering Women Empowerment, Child Welfare, IBM Vocational Training, Women FPO, and 80G Relief Funds.</p>
-      </div>
+      {reports.length > 0 ? (
+        <div className="d-grid gap-3">
+          {reports.map((report) => {
+            const docLink = report.documentUrl ? sanitizeNavigationLink(report.documentUrl, '') : '';
+            return (
+              <div key={report.id || report.title} className="card ngo-card p-4">
+                {report.fiscalYear && (
+                  <span className="badge bg-light text-ngo-secondary border align-self-start mb-2">
+                    {report.fiscalYear}
+                  </span>
+                )}
+                <h5 className="fw-bold text-ngo-primary">{report.title}</h5>
+                <p className="text-muted mb-0" style={{ whiteSpace: 'pre-line' }}>{report.summary}</p>
+                {docLink && (
+                  <div className="mt-3">
+                    <a
+                      href={docLink}
+                      target={docLink.startsWith('http') ? '_blank' : undefined}
+                      rel={docLink.startsWith('http') ? 'noreferrer' : undefined}
+                      className="btn btn-outline-primary btn-sm"
+                    >
+                      View / Download Report &rarr;
+                    </a>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      ) : (
+        <div className="card ngo-card p-4 text-muted">
+          No annual reports are currently published. Check back soon or publish a report from the Admin Console.
+        </div>
+      )}
     </div>
   );
 }

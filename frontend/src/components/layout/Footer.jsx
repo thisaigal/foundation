@@ -1,7 +1,11 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { useAuth } from '../../context/AuthContext';
 
 export default function Footer() {
+  const { institutions } = useAuth();
+  const visibleInstitutions = Array.isArray(institutions) ? institutions : [];
+
   return (
     <footer className="site-footer text-white pt-5 pb-4 mt-5">
       <div className="container">
@@ -18,18 +22,26 @@ export default function Footer() {
             </p>
           </div>
 
-          <div className="col-lg-2 col-6">
+          <div className="col-lg-3 col-6">
             <h6 className="fw-semibold">Our Work</h6>
             <ul className="list-unstyled small d-grid gap-1">
               <li><Link to="/programmes" className="text-white-50 text-decoration-none">All Programmes</Link></li>
-              <li><Link to="/institutions/cedis" className="text-white-50 text-decoration-none">CEDIS</Link></li>
-              <li><Link to="/institutions/sayn" className="text-white-50 text-decoration-none">SAYN Wellness</Link></li>
-              <li><Link to="/institutions/bct" className="text-white-50 text-decoration-none">BCT Dyslexia</Link></li>
-              <li><Link to="/institutions/sugam" className="text-white-50 text-decoration-none">SUGAM Mission</Link></li>
+              {visibleInstitutions.map((inst) => {
+                const label = inst.code && inst.name && !inst.name.toLowerCase().startsWith(inst.code.toLowerCase())
+                  ? `${inst.code} — ${inst.name}`
+                  : (inst.name || inst.code);
+                return (
+                  <li key={inst.id || inst.slug || inst.code}>
+                    <Link to={`/institutions/${inst.slug}`} className="text-white-50 text-decoration-none">
+                      {label}
+                    </Link>
+                  </li>
+                );
+              })}
             </ul>
           </div>
 
-          <div className="col-lg-3 col-6">
+          <div className="col-lg-2 col-6">
             <h6 className="fw-semibold">Get Involved</h6>
             <ul className="list-unstyled small d-grid gap-1">
               <li><Link to="/donate" className="text-white-50 text-decoration-none">Donate Now</Link></li>

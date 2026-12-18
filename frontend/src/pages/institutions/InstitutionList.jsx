@@ -9,7 +9,11 @@ export default function InstitutionList() {
       <div className="bg-ngo-primary text-white py-5">
         <div className="container">
           <h1 className="fw-bold mb-2">Our Specialised Institutions</h1>
-          <p className="text-white-50 mb-0">CEDIS, SAYN Wellness Centre, BCT Dyslexia Academy, and SUGAM Development Mission.</p>
+          <p className="text-white-50 mb-0">
+            {institutions.length > 0
+              ? institutions.map((i) => i.code || i.name).filter(Boolean).join(', ')
+              : 'Our specialised community and development institutions.'}
+          </p>
         </div>
       </div>
       <div className="container py-5">

@@ -24,6 +24,8 @@ const ADMIN_NAV_GROUPS = [
     items: [
       { to: '/admin/content', label: 'Content Studio (All Cards)', permission: 'CONTENT' },
       { to: '/admin/vision-mission', label: 'Vision & Mission', permission: 'CONTENT' },
+      { to: '/admin/partners-network', label: 'Partner Network', permission: 'CONTENT' },
+      { to: '/admin/annual-reports', label: 'Annual Reports', permission: 'CONTENT' },
       { to: '/admin/institutions', label: 'Institutions', permission: 'INSTITUTIONS' },
       { to: '/admin/programmes', label: 'Programmes', permission: 'PROGRAMMES' },
       { to: '/admin/campaigns', label: 'Campaigns', permission: 'CAMPAIGNS' },

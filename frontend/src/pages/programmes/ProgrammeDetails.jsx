@@ -2,6 +2,14 @@ import React from 'react';
 import { useParams, Link } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 
+function renderParagraphs(text, fallback = '') {
+  const value = String(text || fallback || '').trim();
+  if (!value) return null;
+  return value.split(/\n+/).map((para, idx) => (
+    <p key={idx} className="text-muted mb-2">{para.trim()}</p>
+  ));
+}
+
 export default function ProgrammeDetails() {
   const { slug } = useParams();
   const { programmes, campaigns } = useAuth();
@@ -36,15 +44,17 @@ export default function ProgrammeDetails() {
               style={{ maxHeight: '380px', objectFit: 'cover' }}
             />
             <h3 className="fw-bold text-ngo-primary">Overview</h3>
-            <p className="text-muted">{programme.overview}</p>
+            {renderParagraphs(programme.overview, programme.shortDescription)}
             <h5 className="fw-bold mt-4">Problems Addressed</h5>
-            <p className="text-muted">{programme.problemsAddressed}</p>
+            {renderParagraphs(programme.problemsAddressed)}
             <h5 className="fw-bold mt-4">Objectives</h5>
-            <p className="text-muted">{programme.objectives}</p>
+            {renderParagraphs(programme.objectives)}
             <h5 className="fw-bold mt-4">Activities &amp; Services</h5>
-            <p className="text-muted">{programme.activitiesServices}</p>
+            {renderParagraphs(programme.activitiesServices)}
             <h5 className="fw-bold mt-4">Target Beneficiaries &amp; Approach</h5>
-            <p className="text-muted">{programme.targetBeneficiaries} — {programme.implementationApproach}</p>
+            {renderParagraphs(
+              [programme.targetBeneficiaries, programme.implementationApproach].filter(Boolean).join('\n\n')
+            )}
           </div>
 
           <div className="col-lg-4">

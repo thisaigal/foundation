@@ -6,11 +6,12 @@ import ProgrammeCard from '../../components/cards/ProgrammeCard';
 import CampaignCard from '../../components/cards/CampaignCard';
 import InstitutionCard from '../../components/cards/InstitutionCard';
 import NewsCard from '../../components/cards/NewsCard';
-import { DEFAULT_VISION_MISSION, URGENT_DONATION_REQUIREMENTS } from '../../data/platformData';
+import { DEFAULT_PARTNER_NETWORK, DEFAULT_VISION_MISSION, URGENT_DONATION_REQUIREMENTS } from '../../data/platformData';
 import { sanitizeImageUrl, sanitizeNavigationLink, validateEmail } from '../../utils/security';
 
 export default function Home() {
-  const { programmes, institutions, campaigns, news, impactStats, stories, setSubscribers, homeBanner, bannerPosters, urgentDonations, visionMission } = useAuth();
+  const { programmes, institutions, campaigns, news, impactStats, stories, setSubscribers, homeBanner, bannerPosters, urgentDonations, visionMission, partnerNetwork } = useAuth();
+  const visiblePartners = Array.isArray(partnerNetwork) ? partnerNetwork : DEFAULT_PARTNER_NETWORK;
   const vm = { ...DEFAULT_VISION_MISSION, ...(visionMission || {}) };
   const urgentNeeds = (urgentDonations && urgentDonations.length ? urgentDonations : URGENT_DONATION_REQUIREMENTS)
     .filter((need) => need.active !== false);
@@ -468,11 +469,29 @@ export default function Home() {
           <span className="text-ngo-secondary fw-bold text-uppercase small">Collaborations</span>
           <h3 className="fw-bold text-ngo-primary mb-4">Partner &amp; Institutional Network</h3>
           <div className="row g-3 justify-content-center">
-            {['Nehru Yuva Kendra Villupuram', 'TANUVAS Training Centre', 'IBM Vocational Skill Network', 'Women FPO Collectives'].map((partner) => (
-              <div key={partner} className="col-6 col-md-3">
-                <div className="p-3 border rounded bg-light fw-semibold small text-ngo-primary">{partner}</div>
-              </div>
-            ))}
+            {visiblePartners.map((partner) => {
+              const cardInner = (
+                <div className="p-3 border rounded bg-light h-100 d-flex flex-column justify-content-center">
+                  <div className="fw-semibold small text-ngo-primary">{partner.name}</div>
+                  {partner.category && (
+                    <div className="text-muted mt-1" style={{ fontSize: '0.75rem' }}>{partner.category}</div>
+                  )}
+                </div>
+              );
+              const safeUrl = partner.url ? sanitizeNavigationLink(partner.url, '') : '';
+              return (
+                <div key={partner.id || partner.name} className="col-6 col-md-3">
+                  {safeUrl ? (
+                    safeUrl.startsWith('http')
+                      ? <a href={safeUrl} target="_blank" rel="noreferrer" className="text-decoration-none d-block h-100">{cardInner}</a>
+                      : <Link to={safeUrl} className="text-decoration-none d-block h-100">{cardInner}</Link>
+                  ) : cardInner}
+                </div>
+              );
+            })}
+            {visiblePartners.length === 0 && (
+              <div className="col-12 text-muted small">Partner network updates will appear here soon.</div>
+            )}
           </div>
         </div>
       </section>

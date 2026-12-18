@@ -13,7 +13,10 @@ const PROGRAMME_LINKS = [
 ];
 
 export default function Navbar() {
-  const { user, logout } = useAuth();
+  const { user, logout, programmes } = useAuth();
+  const visibleProgrammeLinks = programmes && programmes.length
+    ? programmes.slice(0, 12).map((p) => [`/programmes/${p.slug}`, p.title])
+    : PROGRAMME_LINKS;
   const location = useLocation();
   const navigate = useNavigate();
   const [openMenu, setOpenMenu] = useState(null);
@@ -81,7 +84,7 @@ export default function Navbar() {
                   <div>
                     <span className="menu-kicker">Our work</span>
                     <div className="plasma-link-grid">
-                      {PROGRAMME_LINKS.map(([to, label]) => <Link key={to} to={to} onClick={closeMenu}>{label}<span>↗</span></Link>)}
+                      {visibleProgrammeLinks.map(([to, label]) => <Link key={to} to={to} onClick={closeMenu}>{label}<span>↗</span></Link>)}
                     </div>
                     <Link className="menu-view-all" to="/programmes" onClick={closeMenu}>View all programmes <span>→</span></Link>
                   </div>

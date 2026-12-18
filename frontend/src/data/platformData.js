@@ -493,6 +493,23 @@ export const DEFAULT_VISION_MISSION = {
   ]
 };
 
+export const DEFAULT_PARTNER_NETWORK = [
+  { id: 'partner-nyks', name: 'Nehru Yuva Kendra Villupuram', category: 'Youth & Civic Network', url: '' },
+  { id: 'partner-tanuvas', name: 'TANUVAS Training Centre', category: 'Skill & Livelihood Partner', url: '' },
+  { id: 'partner-ibm', name: 'IBM Vocational Skill Network', category: 'Technical Certification', url: '' },
+  { id: 'partner-fpo', name: 'Women FPO Collectives', category: 'Rural Entrepreneurship', url: '' }
+];
+
+export const DEFAULT_ANNUAL_REPORTS = [
+  {
+    id: 'report-2025-2026',
+    fiscalYear: '2025–2026',
+    title: '2025–2026 Annual Activity & Impact Report',
+    summary: 'Official activity documentation covering Women Empowerment, Child Welfare, IBM Vocational Training, Women FPO, and 80G Relief Funds.',
+    documentUrl: ''
+  }
+];
+
 export const FAQS = [
   { q: 'Are donations eligible for tax exemption?', a: 'Yes, eligible contributions to ThisaiGal Foundation qualify for 100% income tax exemption under Section 80G.' },
   { q: 'How are donations verified?', a: 'Every transaction is verified server-side via payment gateway signature verification before updating campaign totals.' },

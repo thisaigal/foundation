@@ -428,10 +428,15 @@ export function AdminImpactContent() {
 
 const EMPTY_PROGRAMME = {
   id: null,
+  slug: '',
   title: '',
   shortDescription: '',
   overview: '',
+  problemsAddressed: '',
+  objectives: '',
+  activitiesServices: '',
   targetBeneficiaries: '',
+  implementationApproach: '',
   heroImageUrl: '/images/community/community-food-support.jpg',
   published: true
 };
@@ -454,10 +459,14 @@ export function AdminProgrammes() {
       const payload = {
         ...form,
         title: form.title.trim(),
-        slug: form.slug || `${makeSlug(form.title)}${isNew ? `-${Date.now()}` : ''}`,
+        slug: form.slug?.trim() || `${makeSlug(form.title)}${isNew ? `-${Date.now()}` : ''}`,
         shortDescription: form.shortDescription.trim(),
         overview: form.overview?.trim() || '',
+        problemsAddressed: form.problemsAddressed?.trim() || '',
+        objectives: form.objectives?.trim() || '',
+        activitiesServices: form.activitiesServices?.trim() || '',
         targetBeneficiaries: form.targetBeneficiaries?.trim() || '',
+        implementationApproach: form.implementationApproach?.trim() || '',
         heroImageUrl: sanitizeImageUrl(form.heroImageUrl, '/images/community/community-food-support.jpg'),
         published: form.published !== false
       };
@@ -526,8 +535,40 @@ export function AdminProgrammes() {
               </div>
             </div>
             <label className="form-label small fw-semibold w-100 mt-1">
-              Full Overview
-              <textarea className="form-control mt-1" rows="2" value={form.overview} onChange={(e) => setForm({ ...form, overview: e.target.value })} />
+              Overview <span className="text-muted fw-normal">(press Enter for new paragraphs)</span>
+              <textarea className="form-control mt-1" rows="3" value={form.overview || ''} onChange={(e) => setForm({ ...form, overview: e.target.value })} />
+            </label>
+            <div className="row g-2 mt-1">
+              <div className="col-md-6">
+                <label className="form-label small fw-semibold w-100">
+                  Problems Addressed
+                  <textarea className="form-control mt-1" rows="3" value={form.problemsAddressed || ''} onChange={(e) => setForm({ ...form, problemsAddressed: e.target.value })} placeholder="Key problems this programme solves..." />
+                </label>
+              </div>
+              <div className="col-md-6">
+                <label className="form-label small fw-semibold w-100">
+                  Objectives
+                  <textarea className="form-control mt-1" rows="3" value={form.objectives || ''} onChange={(e) => setForm({ ...form, objectives: e.target.value })} placeholder="Primary goals and outcomes..." />
+                </label>
+              </div>
+            </div>
+            <div className="row g-2 mt-1">
+              <div className="col-md-6">
+                <label className="form-label small fw-semibold w-100">
+                  Activities &amp; Services
+                  <textarea className="form-control mt-1" rows="3" value={form.activitiesServices || ''} onChange={(e) => setForm({ ...form, activitiesServices: e.target.value })} placeholder="Workshops, drives, services delivered..." />
+                </label>
+              </div>
+              <div className="col-md-6">
+                <label className="form-label small fw-semibold w-100">
+                  Implementation Approach
+                  <textarea className="form-control mt-1" rows="3" value={form.implementationApproach || ''} onChange={(e) => setForm({ ...form, implementationApproach: e.target.value })} placeholder="How the team delivers and verifies impact..." />
+                </label>
+              </div>
+            </div>
+            <label className="form-label small fw-semibold w-100 mt-1">
+              URL Slug (optional)
+              <input className="form-control mt-1" placeholder="auto-generated from title" value={form.slug || ''} onChange={(e) => setForm({ ...form, slug: e.target.value })} />
             </label>
           </div>
           <div className="col-md-5">
@@ -685,9 +726,27 @@ export function AdminInstitutions() {
               <input className="form-control mt-1" value={form.tagline} onChange={(e) => setForm({ ...form, tagline: e.target.value })} />
             </label>
             <label className="form-label small fw-semibold w-100 mt-1">
-              Introduction
-              <textarea className="form-control mt-1" rows="2" value={form.introduction} onChange={(e) => setForm({ ...form, introduction: e.target.value })} />
+              Introduction <span className="text-muted fw-normal">(press Enter for new paragraphs)</span>
+              <textarea className="form-control mt-1" rows="2" value={form.introduction || ''} onChange={(e) => setForm({ ...form, introduction: e.target.value })} />
             </label>
+            <label className="form-label small fw-semibold w-100 mt-1">
+              Mission &amp; Objectives
+              <textarea className="form-control mt-1" rows="2" value={form.missionObjectives || ''} onChange={(e) => setForm({ ...form, missionObjectives: e.target.value })} />
+            </label>
+            <div className="row g-2 mt-1">
+              <div className="col-sm-6">
+                <label className="form-label small fw-semibold w-100">
+                  URL Slug (e.g. cedis)
+                  <input className="form-control mt-1" placeholder="auto from code" value={form.slug || ''} onChange={(e) => setForm({ ...form, slug: e.target.value })} />
+                </label>
+              </div>
+              <div className="col-sm-6">
+                <label className="form-label small fw-semibold w-100">
+                  Contact Phone
+                  <input className="form-control mt-1" value={form.contactPhone || ''} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} />
+                </label>
+              </div>
+            </div>
             <div className="row g-2 mt-1">
               <div className="col-sm-6">
                 <label className="form-label small fw-semibold w-100">

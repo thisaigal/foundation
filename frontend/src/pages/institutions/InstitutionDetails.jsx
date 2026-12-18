@@ -41,11 +41,11 @@ export default function InstitutionDetails() {
           <div className="col-lg-8">
             <img src={imageSrc} alt={inst.name} className="img-fluid rounded-4 mb-4 w-100" style={{ maxHeight: '360px', objectFit: 'cover' }} />
             <h3 className="fw-bold text-ngo-primary">Introduction</h3>
-            <p className="text-muted">{inst.introduction || inst.tagline}</p>
+            <p className="text-muted" style={{ whiteSpace: 'pre-line' }}>{inst.introduction || inst.tagline}</p>
             {inst.missionObjectives && (
               <>
                 <h5 className="fw-bold mt-4">Mission &amp; Objectives</h5>
-                <p className="text-muted">{inst.missionObjectives}</p>
+                <p className="text-muted" style={{ whiteSpace: 'pre-line' }}>{inst.missionObjectives}</p>
               </>
             )}
             <div className="row g-3 mt-3">
@@ -71,7 +71,9 @@ export default function InstitutionDetails() {
             <div className="card ngo-card p-4">
               <h5 className="fw-bold text-ngo-primary">Institution Contact</h5>
               <p className="small text-muted mb-1"><strong>Location:</strong> {inst.location || 'Villuppuram, Tamil Nadu'}</p>
-              <p className="small text-muted mb-3"><strong>Email:</strong> {inst.contactEmail || 'contact@ngoplatform.org'}</p>
+              <p className="small text-muted mb-1"><strong>Email:</strong> {inst.contactEmail || 'thisaigalfoundation@gmail.com'}</p>
+              {inst.contactPhone && <p className="small text-muted mb-3"><strong>Phone:</strong> {inst.contactPhone}</p>}
+              {!inst.contactPhone && <div className="mb-3" />}
               <Link to="/contact" className="btn btn-ngo-primary w-100">Send Enquiry</Link>
             </div>
           </div>
