@@ -805,33 +805,70 @@ export const supabaseDataService = {
 
   async updateImpactStatistic(item) {
     if (!this.isEnabled()) throw new Error('Supabase is not configured for impact content updates.');
+    if (item.id) {
+      const { data, error } = await supabase
+        .from('impact_statistics')
+        .update({
+          label: item.label,
+          metric_value: Number(item.metricValue || 0),
+          display_suffix: item.displaySuffix || '',
+          updated_at: new Date().toISOString()
+        })
+        .eq('id', item.id)
+        .select('*')
+        .single();
+      if (error) throw error;
+      return mapImpactRow(data);
+    }
+
+    if (!item.metricKey) {
+      throw new Error('Cannot identify which impact metric to update.');
+    }
+
     const { data, error } = await supabase
       .from('impact_statistics')
-      .update({
+      .upsert({
+        metric_key: item.metricKey,
         label: item.label,
         metric_value: Number(item.metricValue || 0),
-        display_suffix: item.displaySuffix || ''
-      })
-      .eq('id', item.id)
+        display_suffix: item.displaySuffix || '',
+        updated_at: new Date().toISOString()
+      }, { onConflict: 'metric_key' })
       .select('*')
       .single();
     if (error) throw error;
     return mapImpactRow(data);
   },
 
-  async deleteImpactStatistic(id) {
+  async deleteImpactStatistic(idOrItem) {
     if (!this.isEnabled()) throw new Error('Supabase is not configured for impact content updates.');
-    const { error } = await supabase.from('impact_statistics').delete().eq('id', id);
-    if (error) throw error;
+    const id = typeof idOrItem === 'object' && idOrItem !== null ? idOrItem.id : idOrItem;
+    const metricKey = typeof idOrItem === 'object' && idOrItem !== null ? idOrItem.metricKey : null;
+    if (id) {
+      const { data, error } = await supabase.from('impact_statistics').delete().eq('id', id).select('id');
+      if (error) throw error;
+      if (!data || data.length === 0) {
+        throw new Error('Permission denied or metric record no longer exists in Supabase.');
+      }
+      return;
+    }
+    if (metricKey) {
+      const { error } = await supabase.from('impact_statistics').delete().eq('metric_key', metricKey);
+      if (error) throw error;
+    }
   },
 
   async saveSuccessStory(item) {
     if (!this.isEnabled()) throw new Error('Supabase is not configured for impact content updates.');
+    const cleanImage = item.imageUrl || null;
+    if (cleanImage && cleanImage.length > 255) {
+      throw new Error('Story image URL exceeds 255 characters. Please upload via Storage or pick a shorter URL.');
+    }
     const record = {
       title: item.title,
       summary: item.summary,
       location: item.location || null,
-      image_url: item.imageUrl || null,
+      image_url: cleanImage,
       published: item.published !== false
     };
     const query = item.id
@@ -844,8 +881,12 @@ export const supabaseDataService = {
 
   async deleteSuccessStory(id) {
     if (!this.isEnabled()) throw new Error('Supabase is not configured for impact content updates.');
-    const { error } = await supabase.from('success_stories').delete().eq('id', id);
+    if (!id) return;
+    const { data, error } = await supabase.from('success_stories').delete().eq('id', id).select('id');
     if (error) throw error;
+    if (!data || data.length === 0) {
+      throw new Error('Permission denied or story record no longer exists in Supabase.');
+    }
   },
 
   async updateVolunteerStatus(id, status) {

@@ -430,7 +430,7 @@ export default function Home() {
             <Link to="/impact/stories" className="btn btn-outline-primary btn-sm">All Stories &rarr;</Link>
           </div>
           <div className="row g-4">
-            {stories.map((st) => (
+            {stories.filter((st) => st.published !== false).map((st) => (
               <div key={st.id} className="col-md-6">
                 <div className="card ngo-card h-100 p-4">
                   <span className="badge bg-light text-ngo-secondary border align-self-start mb-2">{st.location}</span>

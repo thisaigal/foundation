@@ -205,39 +205,71 @@ export function AdminGallery() {
   );
 }
 
-export function AdminImpactContent() {
-  const { impactStats, setImpactStats, stories, setStories } = useAuth();
+export function AdminImpactContent({ embedded = false }) {
+  const { impactStats, setImpactStats, stories, setStories, recordAudit } = useAuth();
   const [metric, setMetric] = useState({ label: '', value: '', suffix: '+' });
-  const [achievement, setAchievement] = useState({ title: '', summary: '', location: '', imageUrl: '/images/thisaigal/thisaigal_community_outreach1.jpeg' });
+  const [achievement, setAchievement] = useState({
+    title: '',
+    summary: '',
+    location: '',
+    imageUrl: '/images/thisaigal/thisaigal_community_outreach1.jpeg',
+    published: true
+  });
   const [editingMetric, setEditingMetric] = useState(null);
   const [editingStory, setEditingStory] = useState(null);
   const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
   const [saving, setSaving] = useState(false);
+
+  const resetMetricForm = () => {
+    setEditingMetric(null);
+    setMetric({ label: '', value: '', suffix: '+' });
+  };
+
+  const resetStoryForm = () => {
+    setEditingStory(null);
+    setAchievement({
+      title: '',
+      summary: '',
+      location: '',
+      imageUrl: '/images/thisaigal/thisaigal_community_outreach1.jpeg',
+      published: true
+    });
+  };
 
   const saveMetric = async (e) => {
     e.preventDefault();
+    if (!metric.label.trim()) return;
     setError('');
+    setMessage('');
     setSaving(true);
+    const isEditing = Boolean(editingMetric);
     try {
       const item = {
         ...(editingMetric || {}),
         label: metric.label.trim(),
-        metricValue: Number(metric.value),
+        metricValue: Number(metric.value || 0),
         displaySuffix: metric.suffix === 'none' ? '' : metric.suffix
       };
-      const saved = editingMetric
+      const saved = isEditing
         ? await supabaseDataService.updateImpactStatistic(item)
         : await supabaseDataService.createImpactStatistic({
             ...item,
-            metricKey: `${Date.now()}-${metric.label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`
+            metricKey: `${Date.now()}-${metric.label.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 48)}`
           });
       setImpactStats((items) => (
-        editingMetric
-          ? items.map((entry) => (String(entry.id) === String(saved.id) ? saved : entry))
-          : [saved, ...items]
+        isEditing
+          ? items.map((entry) => (
+              (saved.id && entry.id && String(entry.id) === String(saved.id))
+              || (!entry.id && entry.metricKey === saved.metricKey)
+                ? saved
+                : entry
+            ))
+          : [...items, saved]
       ));
-      setMetric({ label: '', value: '', suffix: '+' });
-      setEditingMetric(null);
+      recordAudit?.(isEditing ? 'IMPACT_METRIC_UPDATED' : 'IMPACT_METRIC_CREATED', 'ImpactStatistics', `${saved.label}: ${saved.metricValue}${saved.displaySuffix || ''}`);
+      resetMetricForm();
+      setMessage(isEditing ? `Updated metric "${saved.label}".` : `Added metric "${saved.label}".`);
     } catch (saveError) {
       setError(saveError.message || 'Could not save this impact statistic.');
     } finally {
@@ -246,10 +278,19 @@ export function AdminImpactContent() {
   };
 
   const removeMetric = async (item) => {
+    if (!window.confirm(`Delete impact metric "${item.label}" (${item.metricValue}${item.displaySuffix || ''})?`)) return;
     setError('');
+    setMessage('');
     try {
-      await supabaseDataService.deleteImpactStatistic(item.id);
-      setImpactStats((items) => items.filter((entry) => String(entry.id) !== String(item.id)));
+      await supabaseDataService.deleteImpactStatistic(item);
+      setImpactStats((items) => items.filter((entry) => (
+        item.id ? String(entry.id) !== String(item.id) : entry.metricKey !== item.metricKey
+      )));
+      if (editingMetric && ((item.id && String(editingMetric.id) === String(item.id)) || (!item.id && editingMetric.metricKey === item.metricKey))) {
+        resetMetricForm();
+      }
+      recordAudit?.('IMPACT_METRIC_DELETED', 'ImpactStatistics', `Deleted metric ${item.label}.`);
+      setMessage(`Deleted metric "${item.label}".`);
     } catch (deleteError) {
       setError(deleteError.message || 'Could not remove this impact statistic.');
     }
@@ -257,8 +298,11 @@ export function AdminImpactContent() {
 
   const saveAchievement = async (e) => {
     e.preventDefault();
+    if (!achievement.title.trim() || !achievement.summary.trim()) return;
     setError('');
+    setMessage('');
     setSaving(true);
+    const isEditing = Boolean(editingStory?.id);
     try {
       const saved = await supabaseDataService.saveSuccessStory({
         ...(editingStory || {}),
@@ -266,15 +310,16 @@ export function AdminImpactContent() {
         summary: achievement.summary.trim(),
         location: achievement.location.trim(),
         imageUrl: sanitizeImageUrl(achievement.imageUrl, '/images/thisaigal/thisaigal_community_outreach1.jpeg'),
-        published: editingStory?.published !== false
+        published: achievement.published !== false
       });
       setStories((items) => (
-        editingStory
+        isEditing
           ? items.map((entry) => (String(entry.id) === String(saved.id) ? saved : entry))
           : [saved, ...items]
       ));
-      setAchievement({ title: '', summary: '', location: '', imageUrl: '/images/thisaigal/thisaigal_community_outreach1.jpeg' });
-      setEditingStory(null);
+      recordAudit?.(isEditing ? 'STORY_UPDATED' : 'STORY_CREATED', 'SuccessStories', saved.title);
+      resetStoryForm();
+      setMessage(isEditing ? `Updated story "${saved.title}".` : `Added story "${saved.title}".`);
     } catch (saveError) {
       setError(saveError.message || 'Could not save this success story.');
     } finally {
@@ -283,10 +328,17 @@ export function AdminImpactContent() {
   };
 
   const removeAchievement = async (item) => {
+    if (!window.confirm(`Delete success story "${item.title}"?`)) return;
     setError('');
+    setMessage('');
     try {
       await supabaseDataService.deleteSuccessStory(item.id);
       setStories((items) => items.filter((entry) => String(entry.id) !== String(item.id)));
+      if (editingStory && String(editingStory.id) === String(item.id)) {
+        resetStoryForm();
+      }
+      recordAudit?.('STORY_DELETED', 'SuccessStories', `Deleted story ${item.title}.`);
+      setMessage(`Deleted story "${item.title}".`);
     } catch (deleteError) {
       setError(deleteError.message || 'Could not remove this story.');
     }
@@ -294,12 +346,15 @@ export function AdminImpactContent() {
 
   return (
     <div>
-      <SectionHeader
-        eyebrow="Website & Media · Homepage & /impact"
-        title="Impact Counters & Success Stories"
-        description="Manage the verified impact statistics bar and community success stories shown on the Homepage and Impact pages."
-      />
-      {error && <div className="alert alert-danger py-2">{error}</div>}
+      {!embedded && (
+        <SectionHeader
+          eyebrow="Website & Media · Homepage & /impact"
+          title="Impact Counters & Success Stories"
+          description="Add, edit, update, or delete impact statistics and community success stories shown on the Homepage and Impact pages."
+        />
+      )}
+      {message && <div className="alert alert-success py-2 small">{message}</div>}
+      {error && <div className="alert alert-danger py-2 small">{error}</div>}
       <div className="row g-4 mb-4">
         <div className="col-xl-5">
           <div className="card ngo-card p-4 h-100 admin-action-card">
@@ -313,43 +368,84 @@ export function AdminImpactContent() {
             <form onSubmit={saveMetric}>
               <label className="form-label small fw-semibold w-100">
                 Metric name *
-                <input className="form-control mt-1" value={metric.label} onChange={(e) => setMetric({ ...metric, label: e.target.value })} required />
+                <input className="form-control mt-1" value={metric.label} onChange={(e) => setMetric({ ...metric, label: e.target.value })} placeholder="e.g. Lives Reached" required />
               </label>
               <div className="row g-2">
-                <div className="col-md-8">
+                <div className="col-md-7">
                   <label className="form-label small fw-semibold w-100">
                     Value *
-                    <input type="number" min="0" step="1" className="form-control mt-1" value={metric.value} onChange={(e) => setMetric({ ...metric, value: e.target.value })} required />
+                    <input type="number" min="0" step="1" className="form-control mt-1" value={metric.value} onChange={(e) => setMetric({ ...metric, value: e.target.value })} placeholder="14200" required />
                   </label>
                 </div>
-                <div className="col-md-4">
+                <div className="col-md-5">
                   <label className="form-label small fw-semibold w-100">
                     Suffix
                     <select className="form-select mt-1" value={metric.suffix} onChange={(e) => setMetric({ ...metric, suffix: e.target.value })}>
                       <option value="+">+</option>
+                      <option value="%">%</option>
+                      <option value="K+">K+</option>
                       <option value="none">None</option>
                     </select>
                   </label>
                 </div>
               </div>
-              <button className="btn btn-ngo-primary mt-2" disabled={saving}>{editingMetric ? 'Save changes' : '+ Add metric'}</button>
-              {editingMetric && (
-                <button type="button" className="btn btn-outline-secondary mt-2 ms-2" onClick={() => { setEditingMetric(null); setMetric({ label: '', value: '', suffix: '+' }); }}>
-                  Cancel
+              <div className="d-flex flex-wrap gap-2 mt-2">
+                <button type="submit" className="btn btn-ngo-primary" disabled={saving}>
+                  {saving ? 'Saving…' : editingMetric ? 'Save Metric Changes' : '+ Add Metric'}
                 </button>
-              )}
+                {editingMetric && (
+                  <button type="button" className="btn btn-outline-secondary" onClick={resetMetricForm}>
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
             </form>
-            <div className="admin-list mt-4">
-              {impactStats.map((item) => (
-                <div className="admin-list-row" key={item.id || item.metricKey}>
-                  <span>{item.label}</span>
-                  <strong>{item.metricValue}{item.displaySuffix}</strong>
-                  <div className="d-flex gap-2">
-                    <button type="button" className="btn btn-link p-0" onClick={() => { setEditingMetric(item); setMetric({ label: item.label, value: String(item.metricValue), suffix: item.displaySuffix || 'none' }); }}>Edit</button>
-                    <button type="button" className="btn btn-link text-danger p-0" onClick={() => removeMetric(item)}>Delete</button>
+            <div className="mt-4 border-top pt-2">
+              {impactStats.map((item) => {
+                const isSelected = editingMetric && ((item.id && String(editingMetric.id) === String(item.id)) || (!item.id && editingMetric.metricKey === item.metricKey));
+                return (
+                  <div
+                    className={`d-flex align-items-center justify-content-between gap-2 py-2 border-bottom ${isSelected ? 'bg-light px-2 rounded' : ''}`}
+                    key={item.id || item.metricKey}
+                  >
+                    <div className="me-auto">
+                      <div className="fw-semibold small">{item.label}</div>
+                      <div className="fw-bold text-ngo-primary">
+                        {Number(item.metricValue || 0).toLocaleString('en-IN')}{item.displaySuffix || ''}
+                      </div>
+                    </div>
+                    <div className="d-flex gap-2 flex-shrink-0">
+                      <button
+                        type="button"
+                        className="btn btn-outline-primary btn-sm"
+                        onClick={() => {
+                          setError('');
+                          setMessage('');
+                          setEditingMetric(item);
+                          setMetric({
+                            label: item.label || '',
+                            value: String(item.metricValue ?? 0),
+                            suffix: item.displaySuffix || 'none'
+                          });
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline-danger btn-sm"
+                        disabled={saving}
+                        onClick={() => removeMetric(item)}
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
+              {impactStats.length === 0 && (
+                <div className="text-muted small py-3 text-center">No metrics found. Add a metric above.</div>
+              )}
             </div>
           </div>
         </div>
@@ -360,7 +456,7 @@ export function AdminImpactContent() {
               <span className="admin-card-icon admin-card-icon--gold">★</span>
               <div>
                 <h5 className="fw-bold mb-1">Success Stories</h5>
-                <p className="text-muted small mb-0">Add, edit, or delete real outcomes with location and image.</p>
+                <p className="text-muted small mb-0">Add, edit, publish/hide, or delete real outcomes with location and image.</p>
               </div>
             </div>
             <form onSubmit={saveAchievement}>
@@ -383,41 +479,86 @@ export function AdminImpactContent() {
                 <textarea className="form-control mt-1 mb-2" rows="3" value={achievement.summary} onChange={(e) => setAchievement({ ...achievement, summary: e.target.value })} required />
               </label>
               <ImageInput label="Story Image" value={achievement.imageUrl} onChange={(url) => setAchievement({ ...achievement, imageUrl: url })} onError={setError} previewHeight={95} />
-              <button className="btn btn-ngo-primary" disabled={saving}>{editingStory ? 'Save changes' : '+ Add story'}</button>
-              {editingStory && (
-                <button type="button" className="btn btn-outline-secondary ms-2" onClick={() => { setEditingStory(null); setAchievement({ title: '', summary: '', location: '', imageUrl: '/images/thisaigal/thisaigal_community_outreach1.jpeg' }); }}>
-                  Cancel
+              <div className="form-check my-2">
+                <input
+                  id="storyPublishedCheck"
+                  type="checkbox"
+                  className="form-check-input"
+                  checked={achievement.published !== false}
+                  onChange={(e) => setAchievement({ ...achievement, published: e.target.checked })}
+                />
+                <label htmlFor="storyPublishedCheck" className="form-check-label small fw-semibold">
+                  Published on Homepage &amp; Stories page
+                </label>
+              </div>
+              <div className="d-flex flex-wrap gap-2 mt-2">
+                <button type="submit" className="btn btn-ngo-primary" disabled={saving}>
+                  {saving ? 'Saving…' : editingStory ? 'Save Story Changes' : '+ Add Story'}
                 </button>
-              )}
+                {editingStory && (
+                  <button type="button" className="btn btn-outline-secondary" onClick={resetStoryForm}>
+                    Cancel Edit
+                  </button>
+                )}
+              </div>
             </form>
-            <div className="admin-list mt-4">
-              {stories.map((item) => (
-                <div className="admin-story-row" key={item.id}>
-                  <div>
-                    <strong>{item.title}</strong>
-                    {item.location && <div className="small text-ngo-secondary">{item.location}</div>}
-                    <p className="small text-muted mb-0">{item.summary}</p>
+            <div className="mt-4 border-top pt-2">
+              {stories.map((item) => {
+                const isSelected = editingStory && String(editingStory.id) === String(item.id);
+                return (
+                  <div
+                    className={`d-flex align-items-start justify-content-between gap-3 py-3 border-bottom ${isSelected ? 'bg-light px-2 rounded' : ''}`}
+                    key={item.id || item.title}
+                  >
+                    <img
+                      src={sanitizeImageUrl(item.imageUrl, '/images/thisaigal/thisaigal_community_outreach1.jpeg')}
+                      alt={item.title}
+                      style={{ width: 72, height: 54, objectFit: 'cover', borderRadius: 8, flexShrink: 0 }}
+                    />
+                    <div className="flex-grow-1">
+                      <div className="d-flex flex-wrap align-items-center gap-2 mb-1">
+                        <strong className="text-ngo-primary">{item.title}</strong>
+                        <span className={`badge ${item.published === false ? 'bg-secondary' : 'bg-success'}`}>
+                          {item.published === false ? 'Hidden' : 'Live'}
+                        </span>
+                      </div>
+                      {item.location && <div className="small text-ngo-secondary mb-1">{item.location}</div>}
+                      <p className="small text-muted mb-0">{item.summary}</p>
+                    </div>
+                    <div className="d-flex flex-column flex-sm-row gap-2 flex-shrink-0">
+                      <button
+                        type="button"
+                        className="btn btn-outline-primary btn-sm"
+                        onClick={() => {
+                          setError('');
+                          setMessage('');
+                          setEditingStory(item);
+                          setAchievement({
+                            title: item.title || '',
+                            summary: item.summary || '',
+                            location: item.location || '',
+                            imageUrl: item.imageUrl || '/images/thisaigal/thisaigal_community_outreach1.jpeg',
+                            published: item.published !== false
+                          });
+                        }}
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline-danger btn-sm"
+                        disabled={saving}
+                        onClick={() => removeAchievement(item)}
+                      >
+                        Delete
+                      </button>
+                    </div>
                   </div>
-                  <div className="d-flex gap-2">
-                    <button
-                      type="button"
-                      className="btn btn-link p-0"
-                      onClick={() => {
-                        setEditingStory(item);
-                        setAchievement({
-                          title: item.title || '',
-                          summary: item.summary || '',
-                          location: item.location || '',
-                          imageUrl: item.imageUrl || '/images/thisaigal/thisaigal_community_outreach1.jpeg'
-                        });
-                      }}
-                    >
-                      Edit
-                    </button>
-                    <button type="button" className="btn btn-link text-danger p-0" onClick={() => removeAchievement(item)}>Delete</button>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
+              {stories.length === 0 && (
+                <div className="text-muted small py-3 text-center">No success stories yet. Add one above.</div>
+              )}
             </div>
           </div>
         </div>

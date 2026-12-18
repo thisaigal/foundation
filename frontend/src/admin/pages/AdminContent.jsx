@@ -11,6 +11,7 @@ import {
 import { sanitizeImageUrl, sanitizeNavigationLink } from '../../utils/security';
 import { supabaseDataService } from '../../services/supabaseDataService';
 import ImageInput from '../components/ImageInput';
+import { AdminImpactContent } from './AdminModules';
 
 const CARD_SECTIONS = [
   {
@@ -120,6 +121,7 @@ const VALID_TABS = new Set([
   'partners',
   'annual_reports',
   'policies',
+  'impact',
   'institutions',
   'programmes',
   'campaigns',
@@ -810,6 +812,9 @@ export default function AdminContent({ initialTab = 'posters' }) {
         <button type="button" className={`btn ${active === 'policies' ? 'btn-ngo-primary' : 'btn-outline-secondary'}`} onClick={() => switchTab('policies')}>
           Governance Policies (5)
         </button>
+        <button type="button" className={`btn ${active === 'impact' ? 'btn-ngo-primary' : 'btn-outline-secondary'}`} onClick={() => switchTab('impact')}>
+          Impact &amp; Stories
+        </button>
         {CARD_SECTIONS.map((item) => (
           <button
             type="button"
@@ -821,6 +826,10 @@ export default function AdminContent({ initialTab = 'posters' }) {
           </button>
         ))}
       </div>
+
+      {active === 'impact' && (
+        <AdminImpactContent embedded />
+      )}
 
       {active === 'policies' && (
         <div>

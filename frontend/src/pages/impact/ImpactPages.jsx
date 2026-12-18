@@ -26,7 +26,7 @@ export function ImpactOverview() {
         </div>
         <h3 className="fw-bold text-ngo-primary mb-3">Featured Impact Stories</h3>
         <div className="row g-4">
-          {stories.map((s) => (
+          {stories.filter((s) => s.published !== false).map((s) => (
             <div key={s.id} className="col-md-6">
               <div className="card ngo-card p-4 h-100">
                 <h5 className="fw-bold">{s.title}</h5>
@@ -46,7 +46,7 @@ export function SuccessStories() {
     <div className="container py-5">
       <h1 className="fw-bold text-ngo-primary mb-4">Success Stories</h1>
       <div className="row g-4">
-        {stories.map((s) => (
+        {stories.filter((s) => s.published !== false).map((s) => (
           <div key={s.id} className="col-md-6">
             <div className="card ngo-card overflow-hidden h-100">
               <img src={s.imageUrl} alt={s.title} style={{ height: '220px', objectFit: 'cover' }} />
