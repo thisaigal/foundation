@@ -300,19 +300,12 @@ export function AuthProvider({ children }) {
         supabaseDataService.fetchActivities(),
         supabaseDataService.fetchGallery(),
         supabaseDataService.fetchSuccessStories(),
-        supabaseDataService.fetchSiteSetting('home_banner'),
-        supabaseDataService.fetchSiteSetting('banner_posters'),
-        supabaseDataService.fetchSiteSetting('urgent_donations'),
-        supabaseDataService.fetchSiteSetting('vision_mission'),
-        supabaseDataService.fetchSiteSetting('partner_network'),
-        supabaseDataService.fetchSiteSetting('annual_reports'),
-        supabaseDataService.fetchSiteSetting('policies_content')
+        supabaseDataService.fetchAllSiteSettings()
       ]).then((results) => {
         if (!mounted) return;
         const [
           progRes, instRes, campRes, newsRes, impactRes, helpRes, actRes,
-          galleryRes, storiesRes, bannerRes, postersRes, urgentRes, visionRes,
-          partnersRes, reportsRes, policiesRes
+          galleryRes, storiesRes, settingsRes
         ] = results;
         if (progRes.status === 'fulfilled' && progRes.value?.length) setProgrammes(progRes.value);
         if (instRes.status === 'fulfilled' && instRes.value?.length) setInstitutions(instRes.value);
@@ -323,16 +316,17 @@ export function AuthProvider({ children }) {
         if (actRes.status === 'fulfilled' && actRes.value?.length) setActivities(actRes.value);
         if (galleryRes.status === 'fulfilled' && galleryRes.value?.length) setChildrenPhotos(galleryRes.value);
         if (storiesRes.status === 'fulfilled' && storiesRes.value?.length) setStories(storiesRes.value);
-        if (bannerRes.status === 'fulfilled' && bannerRes.value) setHomeBanner(bannerRes.value);
-        if (postersRes.status === 'fulfilled' && Array.isArray(postersRes.value)) setBannerPosters(postersRes.value);
-        if (urgentRes.status === 'fulfilled' && Array.isArray(urgentRes.value)) setUrgentDonations(urgentRes.value);
-        if (visionRes.status === 'fulfilled' && visionRes.value && typeof visionRes.value === 'object') {
-          setVisionMission({ ...DEFAULT_VISION_MISSION, ...visionRes.value });
+        const siteSettings = settingsRes.status === 'fulfilled' && settingsRes.value ? settingsRes.value : {};
+        if (siteSettings.home_banner) setHomeBanner(siteSettings.home_banner);
+        if (Array.isArray(siteSettings.banner_posters)) setBannerPosters(siteSettings.banner_posters);
+        if (Array.isArray(siteSettings.urgent_donations)) setUrgentDonations(siteSettings.urgent_donations);
+        if (siteSettings.vision_mission && typeof siteSettings.vision_mission === 'object') {
+          setVisionMission({ ...DEFAULT_VISION_MISSION, ...siteSettings.vision_mission });
         }
-        if (partnersRes.status === 'fulfilled' && Array.isArray(partnersRes.value)) setPartnerNetwork(partnersRes.value);
-        if (reportsRes.status === 'fulfilled' && Array.isArray(reportsRes.value)) setAnnualReports(reportsRes.value);
-        if (policiesRes.status === 'fulfilled' && policiesRes.value && typeof policiesRes.value === 'object') {
-          setPoliciesContent({ ...DEFAULT_POLICIES, ...policiesRes.value });
+        if (Array.isArray(siteSettings.partner_network)) setPartnerNetwork(siteSettings.partner_network);
+        if (Array.isArray(siteSettings.annual_reports)) setAnnualReports(siteSettings.annual_reports);
+        if (siteSettings.policies_content && typeof siteSettings.policies_content === 'object') {
+          setPoliciesContent({ ...DEFAULT_POLICIES, ...siteSettings.policies_content });
         }
         results.forEach((result) => {
           if (result.status === 'rejected') console.error('Supabase public content hydration failed:', result.reason);

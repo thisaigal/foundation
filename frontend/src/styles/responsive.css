@@ -1,3 +1,31 @@
+html, body {
+  overflow-x: clip;
+}
+
+img {
+  max-width: 100%;
+  height: auto;
+}
+
+.hero-poster-image,
+.urgent-donation-card img,
+.object-fit-cover {
+  height: 100%;
+}
+
+@media (max-width: 991.98px) {
+  .plasma-menu-panel {
+    position: static;
+    width: 100%;
+    max-width: 100%;
+    margin-top: 0.5rem;
+  }
+  .hero-banner {
+    min-height: auto;
+    padding: 2.5rem 0;
+  }
+}
+
 @media (max-width: 767.98px) {
   .mega-menu-dropdown {
     min-width: 100%;
@@ -6,17 +34,21 @@
     min-height: auto;
   }
   .hero-banner { min-height: auto; }
-  .hero-banner h1 { font-size: clamp(2.5rem, 8vw, 4rem); }
+  .hero-banner h1 { font-size: clamp(2rem, 8vw, 3.25rem); }
   .navbar-collapse { padding-top: 1rem; }
   .navbar-nav { align-items: stretch; }
   .navbar .nav-item { display: block; }
-  .navbar .navbar-nav + .d-flex { margin-top: .75rem; }
+  .navbar .navbar-nav + .d-flex { margin-top: .75rem; flex-wrap: wrap; }
+  .table-responsive { -webkit-overflow-scrolling: touch; }
+  .featured-campaign-panel img { min-height: 220px !important; }
 }
 
 @media (max-width: 575.98px) {
-  .hero-banner { padding: 2rem 0; }
+  .hero-banner { padding: 1.75rem 0; }
   .hero-banner .btn { width: 100%; }
   .hero-trust { width: 100%; }
-  .navbar-brand { font-size: .95rem; }
+  .navbar-brand { font-size: .95rem; max-width: calc(100% - 56px); }
+  .brand-wordmark { max-width: 145px; height: auto; }
   .campaign-metrics strong { font-size: .78rem; }
+  .card.p-4, .card.p-md-5 { padding: 1.25rem !important; }
 }

@@ -88,6 +88,16 @@ function localVercelApiPlugin() {
 
 export default defineConfig({
   plugins: [react(), localVercelApiPlugin()],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+          'vendor-supabase': ['@supabase/supabase-js']
+        }
+      }
+    }
+  },
   server: {
     port: 5173,
     open: true

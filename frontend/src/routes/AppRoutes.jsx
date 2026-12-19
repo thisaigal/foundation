@@ -1,61 +1,110 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Routes, Route, Outlet, useLocation } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
 import { ROLES } from '../utils/rbac';
-import { supabaseDataService } from '../services/supabaseDataService';
 import Header from '../components/layout/Header';
 import Footer from '../components/layout/Footer';
 import ProtectedRoute from './ProtectedRoute';
 
 import Home from '../pages/home/Home';
-import { OurStory, VisionMission, OurValues, Leadership, Governance } from '../pages/about/AboutPages';
-import ProgrammeList from '../pages/programmes/ProgrammeList';
-import ProgrammeDetails from '../pages/programmes/ProgrammeDetails';
-import InstitutionList from '../pages/institutions/InstitutionList';
-import InstitutionDetails from '../pages/institutions/InstitutionDetails';
-import { ImpactOverview, SuccessStories, AnnualReports } from '../pages/impact/ImpactPages';
-import CampaignList from '../pages/campaigns/CampaignList';
-import CampaignDetails from '../pages/campaigns/CampaignDetails';
-import { Volunteer, Careers, Partnerships } from '../pages/involvement/InvolvementPages';
-import { Donate, DonationSuccess, DonationFailure } from '../pages/donations/DonationPages';
-import { NewsList, NewsDetails } from '../pages/news/NewsPages';
-import { Gallery, Videos } from '../pages/media/MediaPages';
-import { Contact, FAQ, PolicyPage } from '../pages/contact/ContactPages';
-import { HelpRequests, HelpRequestDetails, RequestAssistance, TrackAssistanceRequest, Activities } from '../pages/help/HelpPages';
-import {
-  LoginPage,
-  DonorRegisterPage,
-  ApplicantRegisterPage,
-  ForgotPasswordPage,
-  ResetPasswordPage
-} from '../pages/auth/AuthPages';
-import DonorDashboard from '../pages/donor/DonorDashboard';
-import ApplicantDashboard from '../pages/applicant/ApplicantDashboard';
 
-import AdminLayout from '../admin/layout/AdminLayout';
-import AdminLogin from '../admin/pages/AdminLogin';
-import Dashboard from '../admin/pages/Dashboard';
-import AdminContent from '../admin/pages/AdminContent';
-import AdminReports from '../admin/pages/AdminReports';
-import { AdminUserManagement, AdminAuditLogs } from '../admin/pages/AdminUsersAndLogs';
-import {
-  AdminProgrammes,
-  AdminInstitutions,
-  AdminCampaigns,
-  AdminDonations,
-  AdminVolunteers,
-  AdminNews,
-  AdminActivities,
-  AdminGallery,
-  AdminImpactContent,
-  AdminUrgentDonations,
-  AdminHelpRequests,
-  AdminAssistanceRequests,
-  AdminPartnerships,
-  AdminEnquiries,
-  AdminSubscribers,
-  AdminContributions
-} from '../admin/pages/AdminModules';
+const lazyNamed = (loader, exportName) => lazy(() => loader().then((mod) => ({ default: mod[exportName] })));
+
+const AboutPagesModule = () => import('../pages/about/AboutPages');
+const OurStory = lazyNamed(AboutPagesModule, 'OurStory');
+const VisionMission = lazyNamed(AboutPagesModule, 'VisionMission');
+const OurValues = lazyNamed(AboutPagesModule, 'OurValues');
+const Leadership = lazyNamed(AboutPagesModule, 'Leadership');
+const Governance = lazyNamed(AboutPagesModule, 'Governance');
+
+const ProgrammeList = lazy(() => import('../pages/programmes/ProgrammeList'));
+const ProgrammeDetails = lazy(() => import('../pages/programmes/ProgrammeDetails'));
+const InstitutionList = lazy(() => import('../pages/institutions/InstitutionList'));
+const InstitutionDetails = lazy(() => import('../pages/institutions/InstitutionDetails'));
+
+const ImpactPagesModule = () => import('../pages/impact/ImpactPages');
+const ImpactOverview = lazyNamed(ImpactPagesModule, 'ImpactOverview');
+const SuccessStories = lazyNamed(ImpactPagesModule, 'SuccessStories');
+const AnnualReports = lazyNamed(ImpactPagesModule, 'AnnualReports');
+
+const CampaignList = lazy(() => import('../pages/campaigns/CampaignList'));
+const CampaignDetails = lazy(() => import('../pages/campaigns/CampaignDetails'));
+
+const InvolvementPagesModule = () => import('../pages/involvement/InvolvementPages');
+const Volunteer = lazyNamed(InvolvementPagesModule, 'Volunteer');
+const Careers = lazyNamed(InvolvementPagesModule, 'Careers');
+const Partnerships = lazyNamed(InvolvementPagesModule, 'Partnerships');
+
+const DonationPagesModule = () => import('../pages/donations/DonationPages');
+const Donate = lazyNamed(DonationPagesModule, 'Donate');
+const DonationSuccess = lazyNamed(DonationPagesModule, 'DonationSuccess');
+const DonationFailure = lazyNamed(DonationPagesModule, 'DonationFailure');
+
+const NewsPagesModule = () => import('../pages/news/NewsPages');
+const NewsList = lazyNamed(NewsPagesModule, 'NewsList');
+const NewsDetails = lazyNamed(NewsPagesModule, 'NewsDetails');
+
+const MediaPagesModule = () => import('../pages/media/MediaPages');
+const Gallery = lazyNamed(MediaPagesModule, 'Gallery');
+const Videos = lazyNamed(MediaPagesModule, 'Videos');
+
+const ContactPagesModule = () => import('../pages/contact/ContactPages');
+const Contact = lazyNamed(ContactPagesModule, 'Contact');
+const FAQ = lazyNamed(ContactPagesModule, 'FAQ');
+const PolicyPage = lazyNamed(ContactPagesModule, 'PolicyPage');
+
+const HelpPagesModule = () => import('../pages/help/HelpPages');
+const HelpRequests = lazyNamed(HelpPagesModule, 'HelpRequests');
+const HelpRequestDetails = lazyNamed(HelpPagesModule, 'HelpRequestDetails');
+const RequestAssistance = lazyNamed(HelpPagesModule, 'RequestAssistance');
+const TrackAssistanceRequest = lazyNamed(HelpPagesModule, 'TrackAssistanceRequest');
+const Activities = lazyNamed(HelpPagesModule, 'Activities');
+
+const AuthPagesModule = () => import('../pages/auth/AuthPages');
+const LoginPage = lazyNamed(AuthPagesModule, 'LoginPage');
+const DonorRegisterPage = lazyNamed(AuthPagesModule, 'DonorRegisterPage');
+const ApplicantRegisterPage = lazyNamed(AuthPagesModule, 'ApplicantRegisterPage');
+const ForgotPasswordPage = lazyNamed(AuthPagesModule, 'ForgotPasswordPage');
+const ResetPasswordPage = lazyNamed(AuthPagesModule, 'ResetPasswordPage');
+
+const DonorDashboard = lazy(() => import('../pages/donor/DonorDashboard'));
+const ApplicantDashboard = lazy(() => import('../pages/applicant/ApplicantDashboard'));
+
+const AdminLayout = lazy(() => import('../admin/layout/AdminLayout'));
+const AdminLogin = lazy(() => import('../admin/pages/AdminLogin'));
+const Dashboard = lazy(() => import('../admin/pages/Dashboard'));
+const AdminContent = lazy(() => import('../admin/pages/AdminContent'));
+const AdminReports = lazy(() => import('../admin/pages/AdminReports'));
+
+const AdminUsersAndLogsModule = () => import('../admin/pages/AdminUsersAndLogs');
+const AdminUserManagement = lazyNamed(AdminUsersAndLogsModule, 'AdminUserManagement');
+const AdminAuditLogs = lazyNamed(AdminUsersAndLogsModule, 'AdminAuditLogs');
+
+const AdminModulesModule = () => import('../admin/pages/AdminModules');
+const AdminProgrammes = lazyNamed(AdminModulesModule, 'AdminProgrammes');
+const AdminInstitutions = lazyNamed(AdminModulesModule, 'AdminInstitutions');
+const AdminCampaigns = lazyNamed(AdminModulesModule, 'AdminCampaigns');
+const AdminDonations = lazyNamed(AdminModulesModule, 'AdminDonations');
+const AdminVolunteers = lazyNamed(AdminModulesModule, 'AdminVolunteers');
+const AdminNews = lazyNamed(AdminModulesModule, 'AdminNews');
+const AdminActivities = lazyNamed(AdminModulesModule, 'AdminActivities');
+const AdminGallery = lazyNamed(AdminModulesModule, 'AdminGallery');
+const AdminImpactContent = lazyNamed(AdminModulesModule, 'AdminImpactContent');
+const AdminUrgentDonations = lazyNamed(AdminModulesModule, 'AdminUrgentDonations');
+const AdminHelpRequests = lazyNamed(AdminModulesModule, 'AdminHelpRequests');
+const AdminAssistanceRequests = lazyNamed(AdminModulesModule, 'AdminAssistanceRequests');
+const AdminPartnerships = lazyNamed(AdminModulesModule, 'AdminPartnerships');
+const AdminEnquiries = lazyNamed(AdminModulesModule, 'AdminEnquiries');
+const AdminSubscribers = lazyNamed(AdminModulesModule, 'AdminSubscribers');
+const AdminContributions = lazyNamed(AdminModulesModule, 'AdminContributions');
+
+function PageFallback() {
+  return (
+    <div className="container py-5 text-center" role="status" aria-live="polite">
+      <div className="spinner-border text-ngo-primary" aria-hidden="true" />
+      <p className="small text-muted mt-2 mb-0">Loading page...</p>
+    </div>
+  );
+}
 
 const ADMIN_CONSOLE_ROLES = [
   ROLES.SUPER_ADMIN,
@@ -83,7 +132,8 @@ function PublicLayout() {
 
 export default function AppRoutes() {
   return (
-    <Routes>
+    <Suspense fallback={<PageFallback />}>
+      <Routes>
       <Route element={<PublicLayout />}>
         <Route path="/" element={<Home />} />
         <Route path="/about/story" element={<OurStory />} />
@@ -198,5 +248,6 @@ export default function AppRoutes() {
         <Route path="reports" element={<ProtectedRoute allowedRoles={[ROLES.SUPER_ADMIN]} requiredPermission="REPORTS"><AdminReports /></ProtectedRoute>} />
       </Route>
     </Routes>
+    </Suspense>
   );
 }

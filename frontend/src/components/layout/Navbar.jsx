@@ -36,6 +36,11 @@ export default function Navbar() {
       : 'My Requests';
 
   useEffect(() => {
+    setOpenMenu(null);
+    setMobileOpen(false);
+  }, [location.pathname, location.search]);
+
+  useEffect(() => {
     const handleOutsideClick = (event) => {
       if (navRef.current && !navRef.current.contains(event.target)) closeAll();
     };

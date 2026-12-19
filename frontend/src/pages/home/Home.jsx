@@ -183,6 +183,9 @@ export default function Home() {
                       key={activePoster.id}
                       src={sanitizeImageUrl(activePoster.imageUrl, '/images/thisaigal/thisaigal_community_outreach2.jpeg')}
                       alt={activePoster.title}
+                      loading="eager"
+                      decoding="async"
+                      fetchPriority="high"
                       className="w-100 hero-poster-image"
                     />
                     {posterList.length > 1 && autoRotate && (
@@ -305,6 +308,8 @@ export default function Home() {
               <img
                 src={sanitizeImageUrl(vm.aboutImageUrl, '/images/thisaigal/thisaigal_women_rights_campaign.jpeg')}
                 alt="Community outreach and advocacy"
+                loading="lazy"
+                decoding="async"
                 className="img-fluid rounded-4 shadow"
               />
             </div>
@@ -331,7 +336,12 @@ export default function Home() {
               return <div key={need.id} className="col-md-6 col-xl-4">
                 <article className="card urgent-donation-card h-100 overflow-hidden">
                   <div className="position-relative">
-                    <img src={sanitizeImageUrl(need.imageUrl, '/images/thisaigal/thisaigal_community_outreach2.jpeg')} alt={need.title} />
+                    <img
+                      src={sanitizeImageUrl(need.imageUrl, '/images/thisaigal/thisaigal_community_outreach2.jpeg')}
+                      alt={need.title}
+                      loading="lazy"
+                      decoding="async"
+                    />
                     <span className="urgent-donation-badge">{need.eyebrow || 'Urgent need'}</span>
                   </div>
                   <div className="card-body p-4 d-flex flex-column">
@@ -375,7 +385,16 @@ export default function Home() {
         <section className="py-5 bg-white reveal-section">
           <div className="container py-3">
             <div className="featured-campaign-panel row g-0 align-items-stretch overflow-hidden">
-              <div className="col-lg-5"><img src={featuredCampaign.imageUrl} alt={featuredCampaign.title} className="w-100 h-100 object-fit-cover" style={{ minHeight: '360px' }} /></div>
+              <div className="col-lg-5">
+                <img
+                  src={featuredCampaign.imageUrl}
+                  alt={featuredCampaign.title}
+                  loading="lazy"
+                  decoding="async"
+                  className="w-100 h-100 object-fit-cover"
+                  style={{ minHeight: '360px' }}
+                />
+              </div>
               <div className="col-lg-7 p-4 p-lg-5 d-flex flex-column justify-content-center">
                 <span className="section-eyebrow mb-2">Featured campaign · {featuredCampaign.programme}</span>
                 <h2 className="fw-bold text-ngo-primary">{featuredCampaign.title}</h2>

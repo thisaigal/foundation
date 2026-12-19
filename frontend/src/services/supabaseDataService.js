@@ -455,6 +455,18 @@ export const supabaseDataService = {
     return (data || []).map(mapContributionRow);
   },
 
+  async fetchAllSiteSettings() {
+    if (!this.isEnabled()) return {};
+    const { data, error } = await supabase
+      .from('site_settings')
+      .select('setting_key, setting_value');
+    if (error) throw error;
+    return (data || []).reduce((acc, row) => {
+      if (row?.setting_key) acc[row.setting_key] = row.setting_value;
+      return acc;
+    }, {});
+  },
+
   async fetchSiteSetting(key) {
     if (!this.isEnabled()) return null;
     const { data, error } = await supabase

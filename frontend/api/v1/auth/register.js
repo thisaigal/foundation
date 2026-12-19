@@ -61,7 +61,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    enforceRateLimit(req, { keyPrefix: 'register', max: 5, windowMs: 15 * 60 * 1000 });
+    enforceRateLimit(req, { keyPrefix: 'register-burst', max: 30, windowMs: 60 * 1000 });
     const body = await readJsonBody(req);
 
     // Silent honeypot trap for automated bot signups
@@ -110,6 +110,8 @@ export default async function handler(req, res) {
       return res.status(409).json({ message: 'An account with this email already exists. Please sign in instead.' });
     }
 
+    enforceRateLimit(req, { keyPrefix: `register-email:${verifiedEmail}`, max: 3, windowMs: 2 * 60 * 1000 });
+
     const origin = String(req.headers.origin || process.env.FRONTEND_URL || 'https://www.thisaigal.org').replace(/\/+$/, '');
     const authClient = createClient(supabaseUrl, publicKey, {
       auth: { persistSession: false, autoRefreshToken: false }
@@ -130,16 +132,26 @@ export default async function handler(req, res) {
 
     if (error) {
       const msg = String(error.message || 'Unable to register account.');
-      return res.status(msg.toLowerCase().includes('already') ? 409 : 400).json({ message: msg });
+      const lower = msg.toLowerCase();
+      if (error.status === 429 || error.code === 'over_email_send_rate_limit' || /rate limit|too many|security purposes/i.test(lower)) {
+        return res.status(429).json({
+          message: 'Verification email delivery is temporarily busy. Please wait 1–2 minutes and try again, or donate immediately as a Guest Donor.'
+        });
+      }
+      return res.status(lower.includes('already') ? 409 : 400).json({ message: msg });
     }
 
-    await supabaseAdmin.from('audit_logs').insert({
-      admin_user_id: null,
-      action: 'USER_REGISTERED',
-      entity_name: 'User',
-      entity_id: null,
-      details: `Public ${safeRole} signup for ${email}`
-    });
+    try {
+      await supabaseAdmin.from('audit_logs').insert({
+        admin_user_id: null,
+        action: 'USER_REGISTERED',
+        entity_name: 'User',
+        entity_id: null,
+        details: `Public ${safeRole} signup for ${verifiedEmail}`
+      });
+    } catch {
+      // Never block signup on secondary audit log insert
+    }
 
     if (data?.session?.access_token && data?.user) {
       const { data: profile } = await supabaseAdmin

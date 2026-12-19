@@ -45,6 +45,28 @@ function withTimeout(promise, ms) {
   ]);
 }
 
+const DNS_MX_CACHE = new Map();
+const MAX_DNS_MX_CACHE = 1000;
+const DNS_MX_TTL_MS = 10 * 60 * 1000;
+
+function getCachedDomainValid(domain) {
+  const entry = DNS_MX_CACHE.get(domain);
+  if (!entry) return false;
+  if (Date.now() > entry.expiresAt) {
+    DNS_MX_CACHE.delete(domain);
+    return false;
+  }
+  return entry.valid === true;
+}
+
+function setCachedDomainValid(domain) {
+  if (DNS_MX_CACHE.size >= MAX_DNS_MX_CACHE) {
+    const oldestKey = DNS_MX_CACHE.keys().next().value;
+    if (oldestKey) DNS_MX_CACHE.delete(oldestKey);
+  }
+  DNS_MX_CACHE.set(domain, { valid: true, expiresAt: Date.now() + DNS_MX_TTL_MS });
+}
+
 export function validateMandatoryPhone(phone) {
   const clean = String(phone || '').trim();
   const digits = clean.replace(/\D/g, '');
@@ -99,6 +121,10 @@ export async function verifyRealEmailAddress(email) {
     throw err;
   }
 
+  if (getCachedDomainValid(domain)) {
+    return clean;
+  }
+
   try {
     const mxRecords = await withTimeout(dns.resolveMx(domain), 3500);
     const hasValidMx = Array.isArray(mxRecords)
@@ -108,6 +134,7 @@ export async function verifyRealEmailAddress(email) {
       err.statusCode = 400;
       throw err;
     }
+    setCachedDomainValid(domain);
     return clean;
   } catch (dnsErr) {
     if (dnsErr?.statusCode === 400) throw dnsErr;
@@ -121,11 +148,17 @@ export async function verifyRealEmailAddress(email) {
       // RFC 5321 allows A/AAAA fallback only when domain itself resolves, never Null MX
       try {
         const aRecords = await withTimeout(dns.resolve4(domain), 2500);
-        if (Array.isArray(aRecords) && aRecords.length > 0) return clean;
+        if (Array.isArray(aRecords) && aRecords.length > 0) {
+          setCachedDomainValid(domain);
+          return clean;
+        }
       } catch {
         try {
           const aaaaRecords = await withTimeout(dns.resolve6(domain), 2500);
-          if (Array.isArray(aaaaRecords) && aaaaRecords.length > 0) return clean;
+          if (Array.isArray(aaaaRecords) && aaaaRecords.length > 0) {
+            setCachedDomainValid(domain);
+            return clean;
+          }
         } catch {
           // fall through to reject
         }
@@ -258,19 +291,24 @@ export function enforceRateLimit(req, { keyPrefix = 'api', max = 20, windowMs = 
   const now = Date.now();
   if (RATE_BUCKETS.size >= MAX_RATE_BUCKETS) {
     for (const [k, entry] of RATE_BUCKETS.entries()) {
-      if (now - entry.start >= windowMs) RATE_BUCKETS.delete(k);
+      if (now >= entry.expiresAt) RATE_BUCKETS.delete(k);
     }
   }
   const key = `${keyPrefix}:${getClientIp(req)}`;
   const existing = RATE_BUCKETS.get(key);
-  if (!existing || now - existing.start >= windowMs) {
-    RATE_BUCKETS.set(key, { start: now, count: 1 });
+  if (!existing || now >= existing.expiresAt) {
+    RATE_BUCKETS.set(key, { start: now, expiresAt: now + windowMs, count: 1 });
     return;
   }
   existing.count += 1;
   if (existing.count > max) {
-    const err = new Error('Too many requests. Please wait a minute and try again.');
+    const retryAfterSec = Math.max(1, Math.ceil((existing.expiresAt - now) / 1000));
+    const waitText = retryAfterSec <= 90
+      ? 'wait a minute'
+      : `wait ${Math.ceil(retryAfterSec / 60)} minutes`;
+    const err = new Error(`Too many requests. Please ${waitText} and try again.`);
     err.statusCode = 429;
+    err.retryAfterSeconds = retryAfterSec;
     throw err;
   }
 }
@@ -309,6 +347,9 @@ export function verifyCheckoutToken(donationId, token) {
 
 export function sendError(res, err, fallbackStatus = 500) {
   const status = err?.statusCode || fallbackStatus;
+  if (status === 429 && err?.retryAfterSeconds) {
+    res.setHeader('Retry-After', String(err.retryAfterSeconds));
+  }
   res.status(status).json({
     error: status >= 500 ? 'Server Error' : 'Bad Request',
     message: status >= 500 ? 'An unexpected server error occurred. Please try again shortly.' : (err?.message || 'Request failed.')
