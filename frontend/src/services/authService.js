@@ -66,6 +66,13 @@ function saveSession(safeUser, token) {
   if (safeUser) localStorage.setItem('ngo_user', JSON.stringify(safeUser));
 }
 
+const getPublicRedirectOrigin = () => {
+  if (typeof window === 'undefined') return 'https://www.thisaigal.org';
+  const host = String(window.location.hostname || '').toLowerCase();
+  if (host === 'localhost' || host === '127.0.0.1') return window.location.origin;
+  return 'https://www.thisaigal.org';
+};
+
 export const authService = {
   async login(identifier, password) {
     const clean = String(identifier || '').trim();
@@ -148,7 +155,7 @@ export const authService = {
     const cleanEmail = String(email || '').trim().toLowerCase();
     if (isSupabaseConfigured && supabase) {
       const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
-        redirectTo: `${window.location.origin}/reset-password`
+        redirectTo: `${getPublicRedirectOrigin()}/reset-password`
       });
       if (error) {
         throw new Error(error.message || 'Unable to send reset email.');
@@ -184,7 +191,7 @@ export const authService = {
     const { error } = await supabase.auth.resend({
       type: 'signup',
       email: clean,
-      options: { emailRedirectTo: `${window.location.origin}/login` }
+      options: { emailRedirectTo: `${getPublicRedirectOrigin()}/login?confirmed=1` }
     });
     if (error) {
       throw new Error(error.message || 'Unable to resend verification email.');

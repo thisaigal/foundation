@@ -47,6 +47,29 @@ function isSuspiciousEmail(email) {
   return false;
 }
 
+function getPublicFrontendOrigin(req) {
+  const candidates = [
+    req.headers.origin,
+    process.env.PUBLIC_SITE_URL,
+    process.env.FRONTEND_URL,
+    'https://www.thisaigal.org'
+  ];
+  for (const candidate of candidates) {
+    const clean = String(candidate || '').trim().replace(/\/+$/, '');
+    if (!clean) continue;
+    try {
+      const parsed = new URL(clean);
+      if (parsed.hostname.endsWith('.vercel.app')) continue;
+      if (parsed.hostname === 'thisaigal.org' || parsed.hostname === 'www.thisaigal.org' || parsed.hostname === 'localhost' || parsed.hostname === '127.0.0.1') {
+        return `${parsed.protocol}//${parsed.host}`;
+      }
+    } catch {
+      // Ignore malformed candidate
+    }
+  }
+  return 'https://www.thisaigal.org';
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ message: 'Method not allowed' });
@@ -98,9 +121,9 @@ export default async function handler(req, res) {
 
     enforceRateLimit(req, { keyPrefix: `register-email:${verifiedEmail}`, max: 3, windowMs: 2 * 60 * 1000 });
 
-    const origin = String(req.headers.origin || process.env.FRONTEND_URL || 'https://www.thisaigal.org').replace(/\/+$/, '');
+    const origin = getPublicFrontendOrigin(req);
     const signUpOptions = {
-      emailRedirectTo: `${origin}/login`,
+      emailRedirectTo: `${origin}/login?confirmed=1`,
       data: {
         full_name: fullName,
         phone: verifiedPhone,

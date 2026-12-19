@@ -1,19 +1,24 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { authService } from '../../services/authService';
 import { ROLE_LABELS, ROLES, getDefaultDashboardForRole } from '../../utils/rbac';
 import { isSafeInternalRedirect, validateEmailReason, validatePasswordStrength, validatePhone } from '../../utils/security';
 
-function AlreadySignedInCard({ user, logout, navigate, defaultTitle = 'Already Signed In' }) {
+function AlreadySignedInCard({ user, logout, navigate, defaultTitle = 'Already Signed In', emailConfirmed = false }) {
   const [switching, setSwitching] = useState(false);
   const target = getDefaultDashboardForRole(user?.role);
 
   return (
     <div className="container py-5" style={{ maxWidth: '480px' }}>
       <div className="card ngo-card p-4 p-md-5 shadow text-center">
-        <span className="section-eyebrow mb-1">Active Session</span>
-        <h2 className="fw-bold text-ngo-primary mb-2">{defaultTitle}</h2>
+        {emailConfirmed && (
+          <div className="alert alert-success py-2 small mb-3" role="status">
+            Your email has been confirmed! You can now open your account dashboard.
+          </div>
+        )}
+        <span className="section-eyebrow mb-1">{emailConfirmed ? 'Email Verified' : 'Active Session'}</span>
+        <h2 className="fw-bold text-ngo-primary mb-2">{emailConfirmed ? 'Account Confirmed' : defaultTitle}</h2>
         <p className="small text-muted mb-3">
           You are currently signed in as <strong>{user.fullName || user.email}</strong>{' '}
           <span className="badge bg-light text-dark border ms-1">{ROLE_LABELS[user.role] || user.role}</span>
@@ -25,7 +30,7 @@ function AlreadySignedInCard({ user, logout, navigate, defaultTitle = 'Already S
         )}
         <div className="d-grid gap-2">
           <button type="button" className="btn btn-ngo-primary" onClick={() => navigate(target, { replace: true })}>
-            Go to My Dashboard
+            Open My Account Dashboard
           </button>
           <button
             type="button"
@@ -37,7 +42,7 @@ function AlreadySignedInCard({ user, logout, navigate, defaultTitle = 'Already S
               setSwitching(false);
             }}
           >
-            {switching ? 'Signing out...' : 'Sign Out & Switch Account'}
+            {switching ? 'Signing out...' : 'Sign Out & Sign In Manually'}
           </button>
         </div>
       </div>
@@ -50,16 +55,31 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const redirectTarget = params.get('redirect');
+  const confirmedParam = params.get('confirmed') === '1';
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [emailJustConfirmed, setEmailJustConfirmed] = useState(confirmedParam);
   const [confirmEmailTarget, setConfirmEmailTarget] = useState('');
   const [resending, setResending] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
+  useEffect(() => {
+    const hash = String(window.location.hash || '');
+    const urlError = params.get('error_description');
+    if (urlError) {
+      setError(urlError.replace(/\+/g, ' '));
+      return;
+    }
+    if (confirmedParam || hash.includes('type=signup')) {
+      setEmailJustConfirmed(true);
+      setNotice('Your email has been confirmed! Please sign in below with your email and password to open your account.');
+    }
+  }, [confirmedParam, params]);
+
   if (user) {
-    return <AlreadySignedInCard user={user} logout={logout} navigate={navigate} />;
+    return <AlreadySignedInCard user={user} logout={logout} navigate={navigate} emailConfirmed={emailJustConfirmed} />;
   }
 
   const handleSubmit = async (e) => {

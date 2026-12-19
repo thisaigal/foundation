@@ -1,5 +1,5 @@
-import React, { Suspense, lazy } from 'react';
-import { Routes, Route, Outlet, useLocation } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { Routes, Route, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { ROLES } from '../utils/rbac';
 import Header from '../components/layout/Header';
 import Footer from '../components/layout/Footer';
@@ -118,7 +118,17 @@ const ADMIN_CONSOLE_ROLES = [
 
 function PublicLayout() {
   const location = useLocation();
+  const navigate = useNavigate();
   const shellClass = location.pathname === '/' ? 'public-shell home-shell' : 'public-shell inner-shell';
+
+  useEffect(() => {
+    const hash = String(location.hash || '');
+    const search = String(location.search || '');
+    const isSignupRedirect = hash.includes('type=signup') || search.includes('type=signup') || search.includes('confirmed=1');
+    if (isSignupRedirect && location.pathname !== '/login') {
+      navigate('/login?confirmed=1', { replace: true });
+    }
+  }, [location.pathname, location.hash, location.search, navigate]);
 
   return (
     <div className={shellClass}>
