@@ -682,6 +682,7 @@ export const supabaseDataService = {
         summary: item.summary || null,
         description: item.description || null,
         goal_amount: Number(item.goalAmount || 0),
+        raised_amount: Math.max(0, Number(item.raisedAmount || 0)),
         status: item.status || 'ACTIVE',
         featured: Boolean(item.featured),
         image_url: item.imageUrl || null
@@ -703,6 +704,7 @@ export const supabaseDataService = {
         summary: item.summary || null,
         description: item.description || null,
         goal_amount: Number(item.goalAmount || 0),
+        raised_amount: Math.max(0, Number(item.raisedAmount ?? 0)),
         status: item.status || 'ACTIVE',
         featured: Boolean(item.featured),
         image_url: item.imageUrl || null
@@ -712,6 +714,17 @@ export const supabaseDataService = {
       .single();
     if (error) throw error;
     return mapCampaignRow(data);
+  },
+
+  async resetAllCampaignsToZero() {
+    if (!this.isEnabled()) throw new Error('Supabase is not configured for campaign updates.');
+    const { data, error } = await supabase
+      .from('campaigns')
+      .update({ raised_amount: 0, status: 'ACTIVE' })
+      .gte('id', 0)
+      .select('*, programme:programmes(title)');
+    if (error) throw error;
+    return (data || []).map(mapCampaignRow);
   },
 
   async deleteCampaign(id) {

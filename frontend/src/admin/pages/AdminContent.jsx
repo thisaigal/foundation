@@ -1631,8 +1631,9 @@ export default function AdminContent({ initialTab = 'posters' }) {
                   />
                   {active === 'campaigns' && (
                     <div className="row g-2">
-                      <div className="col-sm-6"><Field label="Programme" value={draft.programme || ''} onChange={(e) => setDraft({ ...draft, programme: e.target.value })} /></div>
-                      <div className="col-sm-6"><Field label="Goal Amount (₹)" type="number" min="0" value={draft.goalAmount ?? 0} onChange={(e) => setDraft({ ...draft, goalAmount: e.target.value })} /></div>
+                      <div className="col-sm-4"><Field label="Programme" value={draft.programme || ''} onChange={(e) => setDraft({ ...draft, programme: e.target.value })} /></div>
+                      <div className="col-sm-4"><Field label="Goal Amount (₹)" type="number" min="0" value={draft.goalAmount ?? 0} onChange={(e) => setDraft({ ...draft, goalAmount: e.target.value })} /></div>
+                      <div className="col-sm-4"><Field label="Raised Amount (₹)" type="number" min="0" value={draft.raisedAmount ?? 0} onChange={(e) => setDraft({ ...draft, raisedAmount: e.target.value })} /></div>
                     </div>
                   )}
                   {(active === 'news' || active === 'activities') && (

@@ -96,13 +96,17 @@ export default async function handler(req, res) {
                 }
               }
 
-              await supabaseAdmin.from('audit_logs').insert({
-                admin_user_id: donation.donor_user_id || null,
-                action: 'WEBHOOK_PAYMENT_VERIFIED',
-                entity_name: 'Payment',
-                entity_id: donation.id,
-                details: `Webhook verified payment ${gatewayPaymentId} (${eventName})`
-              });
+              try {
+                await supabaseAdmin.from('audit_logs').insert({
+                  admin_user_id: donation.donor_user_id || null,
+                  action: 'WEBHOOK_PAYMENT_VERIFIED',
+                  entity_name: 'Payment',
+                  entity_id: donation.id,
+                  details: `Webhook verified payment ${gatewayPaymentId} (${eventName})`
+                });
+              } catch {
+                // Non-critical audit insert must never fail a verified webhook response
+              }
             }
           }
         }

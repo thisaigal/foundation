@@ -68,10 +68,44 @@ export default async function handler(req, res) {
     const supabaseAdmin = getSupabaseAdmin();
     const authUser = await resolveAuthenticatedDbUser(req, supabaseAdmin);
 
+    let resolvedPurpose = purpose;
+    let validCampaignId = null;
+    if (Number.isInteger(campaignId) && campaignId > 0) {
+      const { data: campRow } = await supabaseAdmin
+        .from('campaigns')
+        .select('id, title')
+        .eq('id', campaignId)
+        .maybeSingle();
+      if (campRow?.id) {
+        validCampaignId = campRow.id;
+        if (resolvedPurpose === 'General Humanitarian Support' && campRow.title) {
+          resolvedPurpose = campRow.title.slice(0, 180);
+        }
+      }
+    }
+
+    let validProgrammeId = null;
+    if (Number.isInteger(programmeId) && programmeId > 0) {
+      const { data: progRow } = await supabaseAdmin
+        .from('programmes')
+        .select('id, title')
+        .eq('id', programmeId)
+        .maybeSingle();
+      if (progRow?.id) {
+        validProgrammeId = progRow.id;
+        if (resolvedPurpose === 'General Humanitarian Support' && progRow.title) {
+          resolvedPurpose = progRow.title.slice(0, 180);
+        }
+      }
+    }
+
     const isOwnerAuthenticated = Boolean(
       authUser?.email && authUser.email.toLowerCase() === donorEmail
     );
-    const donorUserId = isOwnerAuthenticated ? (authUser?.id || null) : null;
+    const parsedAuthUserId = Number(authUser?.id);
+    const donorUserId = isOwnerAuthenticated && Number.isInteger(parsedAuthUserId) && parsedAuthUserId > 0
+      ? parsedAuthUserId
+      : null;
     let donorUniqueId = isOwnerAuthenticated ? (authUser?.unique_id || null) : null;
 
     if (!donorUniqueId && isOwnerAuthenticated) {
@@ -93,15 +127,15 @@ export default async function handler(req, res) {
       .from('donations')
       .insert({
         donor_user_id: donorUserId,
-        campaign_id: Number.isInteger(campaignId) && campaignId > 0 ? campaignId : null,
-        programme_id: Number.isInteger(programmeId) && programmeId > 0 ? programmeId : null,
+        campaign_id: validCampaignId,
+        programme_id: validProgrammeId,
         donor_unique_id: donorUniqueId,
         donor_name: donorName,
         donor_email: donorEmail,
         donor_phone: donorPhone,
         amount: Number(amount.toFixed(2)),
         frequency,
-        purpose,
+        purpose: resolvedPurpose,
         status: 'PENDING',
         anonymous_public: anonymousPublic
       })
@@ -109,7 +143,9 @@ export default async function handler(req, res) {
       .single();
 
     if (error) {
-      throw new Error(error.message || 'Unable to create donation record.');
+      const err = new Error(error.message || 'Unable to create donation record.');
+      err.statusCode = error.code === '23503' || error.code === '23514' || error.code === '22P02' ? 400 : 500;
+      throw err;
     }
 
     const checkoutToken = createCheckoutToken(data.id);

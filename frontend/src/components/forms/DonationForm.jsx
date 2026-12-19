@@ -156,7 +156,17 @@ export default function DonationForm({ preselectedProgrammeId = '', preselectedC
 
     setLoading(true);
     try {
-      const { record } = await createDonationOrder(form);
+      const selectedCampaign = campaigns.find((c) => String(c.id) === String(form.campaignId));
+      const selectedProgramme = programmes.find((p) => String(p.id) === String(form.programmeId));
+      const resolvedPurpose = selectedCampaign?.title
+        || selectedProgramme?.title
+        || form.purpose
+        || 'General Humanitarian Support';
+
+      const { record } = await createDonationOrder({
+        ...form,
+        purpose: resolvedPurpose
+      });
       setPendingOrder(record);
       setVerifiedReceipt(null);
       setStatus({
@@ -419,14 +429,40 @@ export default function DonationForm({ preselectedProgrammeId = '', preselectedC
           <div className="row g-3 mb-3">
             <div className="col-md-6">
               <label className="form-label fw-semibold">Sponsor a Programme (Optional)</label>
-              <select className="form-select" value={form.programmeId} onChange={(e) => setForm({ ...form, programmeId: e.target.value })}>
+              <select
+                className="form-select"
+                value={form.programmeId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const prog = programmes.find((p) => String(p.id) === String(val));
+                  const camp = campaigns.find((c) => String(c.id) === String(form.campaignId));
+                  setForm({
+                    ...form,
+                    programmeId: val,
+                    purpose: camp?.title || prog?.title || 'General Humanitarian Support'
+                  });
+                }}
+              >
                 <option value="">General Fund</option>
                 {programmes.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
               </select>
             </div>
             <div className="col-md-6">
               <label className="form-label fw-semibold">Support a Campaign (Optional)</label>
-              <select className="form-select" value={form.campaignId} onChange={(e) => setForm({ ...form, campaignId: e.target.value })}>
+              <select
+                className="form-select"
+                value={form.campaignId}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const camp = campaigns.find((c) => String(c.id) === String(val));
+                  const prog = programmes.find((p) => String(p.id) === String(form.programmeId));
+                  setForm({
+                    ...form,
+                    campaignId: val,
+                    purpose: camp?.title || prog?.title || 'General Humanitarian Support'
+                  });
+                }}
+              >
                 <option value="">Any Active Campaign</option>
                 {campaigns.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
               </select>

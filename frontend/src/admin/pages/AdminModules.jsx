@@ -982,6 +982,7 @@ export function AdminCampaigns() {
         programme: programme.trim(),
         summary: summary.trim() || cleanTitle,
         goalAmount: Number(goalAmount || 100000),
+        raisedAmount: 0,
         status: 'ACTIVE',
         featured: false,
         imageUrl: sanitizeImageUrl(imageUrl, '/images/thisaigal/thisaigal_community_outreach2.jpeg')
@@ -1010,6 +1011,7 @@ export function AdminCampaigns() {
         title: editing.title.trim(),
         summary: editing.summary?.trim() || editing.title.trim(),
         goalAmount: Number(editing.goalAmount || 0),
+        raisedAmount: Math.max(0, Number(editing.raisedAmount ?? 0)),
         imageUrl: sanitizeImageUrl(editing.imageUrl, '/images/thisaigal/thisaigal_community_outreach2.jpeg')
       });
       setCampaigns((prev) => prev.map((item) => (String(item.id) === String(updated.id) ? updated : item)));
@@ -1017,6 +1019,26 @@ export function AdminCampaigns() {
       setMessage('Campaign updated.');
     } catch (saveError) {
       setError(saveError.message || 'Could not update this campaign.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const resetAllCampaignsRaised = async () => {
+    if (!window.confirm('Reset Raised Amount to ₹0 across ALL fundraising campaigns?')) return;
+    setError('');
+    setMessage('');
+    setSaving(true);
+    try {
+      const updatedList = await supabaseDataService.resetAllCampaignsToZero();
+      if (updatedList.length > 0) {
+        setCampaigns(updatedList);
+      } else {
+        setCampaigns((prev) => prev.map((c) => ({ ...c, raisedAmount: 0, status: 'ACTIVE' })));
+      }
+      setMessage('All campaigns reset to ₹0 raised and active status.');
+    } catch (resetError) {
+      setError(resetError.message || 'Could not reset campaign totals.');
     } finally {
       setSaving(false);
     }
@@ -1036,11 +1058,21 @@ export function AdminCampaigns() {
 
   return (
     <div>
-      <SectionHeader
-        eyebrow="Website & Media · Homepage & /campaigns"
-        title="Campaign Management"
-        description="Add fundraising campaigns, edit targets and images, feature one on the Homepage, or delete old campaigns."
-      />
+      <div className="d-flex justify-content-between align-items-end flex-wrap gap-2 mb-3">
+        <SectionHeader
+          eyebrow="Website & Media · Homepage & /campaigns"
+          title="Campaign Management"
+          description="Add fundraising campaigns, edit targets and raised amounts, feature one on the Homepage, or delete old campaigns."
+        />
+        <button
+          type="button"
+          className="btn btn-outline-warning btn-sm mb-3"
+          disabled={saving}
+          onClick={resetAllCampaignsRaised}
+        >
+          Reset All Campaigns to ₹0
+        </button>
+      </div>
       {message && <div className="alert alert-success py-2">{message}</div>}
       {error && <div className="alert alert-danger py-2">{error}</div>}
       <form className="card ngo-card p-4 mb-4" onSubmit={handleAdd}>
@@ -1081,11 +1113,14 @@ export function AdminCampaigns() {
                     </select>
                   </label>
                 </div>
-                <div className="col-md-6">
+                <div className="col-md-4">
                   <label className="form-label small fw-semibold w-100">Programme<input className="form-control mt-1" value={editing.programme || ''} onChange={(e) => setEditing({ ...editing, programme: e.target.value })} /></label>
                 </div>
-                <div className="col-md-6">
-                  <label className="form-label small fw-semibold w-100">Goal (₹)<input type="number" className="form-control mt-1" value={editing.goalAmount ?? 0} onChange={(e) => setEditing({ ...editing, goalAmount: e.target.value })} /></label>
+                <div className="col-md-4">
+                  <label className="form-label small fw-semibold w-100">Goal (₹)<input type="number" min="0" className="form-control mt-1" value={editing.goalAmount ?? 0} onChange={(e) => setEditing({ ...editing, goalAmount: e.target.value })} /></label>
+                </div>
+                <div className="col-md-4">
+                  <label className="form-label small fw-semibold w-100">Raised (₹)<input type="number" min="0" className="form-control mt-1" value={editing.raisedAmount ?? 0} onChange={(e) => setEditing({ ...editing, raisedAmount: e.target.value })} /></label>
                 </div>
                 <div className="col-12">
                   <label className="form-label small fw-semibold w-100">Summary<textarea className="form-control mt-1" rows="2" value={editing.summary || ''} onChange={(e) => setEditing({ ...editing, summary: e.target.value })} /></label>
@@ -1116,6 +1151,7 @@ export function AdminCampaigns() {
           },
           { key: 'title', header: 'Campaign' },
           { key: 'status', header: 'Status' },
+          { key: 'raisedAmount', header: 'Raised (₹)', render: (c) => `₹${Number(c.raisedAmount || 0).toLocaleString('en-IN')}` },
           { key: 'goalAmount', header: 'Goal (₹)', render: (c) => `₹${Number(c.goalAmount).toLocaleString('en-IN')}` },
           {
             key: 'actions',
@@ -1218,8 +1254,16 @@ export function AdminUrgentDonations() {
           title="Urgent Donation Requirements Cards"
           description="Add, edit, change photos, reorder, or delete the Urgent Donation Requirement cards displayed on the public Homepage."
         />
-        <div className="d-flex gap-2 mb-4">
+        <div className="d-flex flex-wrap gap-2 mb-4">
           <button type="button" className="btn btn-ngo-primary" onClick={() => setDraft({ ...EMPTY_URGENT_CARD })}>+ Add Urgent Card</button>
+          <button
+            type="button"
+            className="btn btn-outline-warning"
+            disabled={saving}
+            onClick={() => persistCards(cards.map((c) => ({ ...c, raisedAmount: 0 })), 'All Urgent Donation card totals reset to ₹0.')}
+          >
+            Reset Raised to ₹0
+          </button>
           <button
             type="button"
             className="btn btn-outline-secondary"

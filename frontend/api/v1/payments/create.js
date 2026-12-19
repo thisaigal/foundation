@@ -118,7 +118,28 @@ export default async function handler(req, res) {
           gateway_order_id: gatewayOrder.id,
           payment_status: 'CREATED'
         });
-      if (insErr) throw new Error(insErr.message);
+      if (insErr) {
+        if (insErr.code === '23505') {
+          const { data: racedTx } = await supabaseAdmin
+            .from('transactions')
+            .select('gateway_order_id')
+            .eq('donation_id', donationId)
+            .maybeSingle();
+          if (racedTx?.gateway_order_id?.startsWith('order_')) {
+            return res.status(200).json({
+              donationId: donation.id,
+              gatewayOrderId: racedTx.gateway_order_id,
+              keyId,
+              amount: amountPaise,
+              currency: 'INR',
+              donorName: donation.donor_name,
+              donorEmail: donation.donor_email,
+              donorPhone: donation.donor_phone
+            });
+          }
+        }
+        throw new Error(insErr.message);
+      }
     }
 
     return res.status(200).json({

@@ -96,7 +96,7 @@ export function AuthProvider({ children }) {
 
   const [programmes, setProgrammes] = persisted('programmes', PROGRAMMES);
   const [institutions, setInstitutions] = persisted('institutions', INSTITUTIONS);
-  const [campaigns, setCampaigns] = persisted('campaigns', CAMPAIGNS);
+  const [campaigns, setCampaigns] = persisted('campaigns_v2', CAMPAIGNS);
   const [news, setNews] = persisted('news', NEWS_ITEMS);
   const [impactStats, setImpactStats] = useState(IMPACT_STATS);
   const [stories, setStories] = useState(SUCCESS_STORIES);
@@ -110,7 +110,7 @@ export function AuthProvider({ children }) {
     autoRotate: true
   });
   const [bannerPosters, setBannerPosters] = persisted('bannerPosters', BANNER_POSTERS);
-  const [urgentDonations, setUrgentDonations] = persisted('urgentDonations', URGENT_DONATION_REQUIREMENTS);
+  const [urgentDonations, setUrgentDonations] = persisted('urgentDonations_v2', URGENT_DONATION_REQUIREMENTS);
   const [visionMission, setVisionMission] = persisted('visionMission_v2', DEFAULT_VISION_MISSION);
   const [partnerNetwork, setPartnerNetwork] = persisted('partnerNetwork', DEFAULT_PARTNER_NETWORK);
   const [annualReports, setAnnualReports] = persisted('annualReports_v2', DEFAULT_ANNUAL_REPORTS);

@@ -317,7 +317,7 @@ export const CAMPAIGNS = [
     programme: 'Emergency & Community Support',
     summary: 'Providing durable roofing sheets, dry bedding, and emergency ration kits to 50 rain-affected families.',
     goalAmount: 350000,
-    raisedAmount: 245000,
+    raisedAmount: 0,
     status: 'ACTIVE',
     featured: true,
     imageUrl: '/images/thisaigal/thisaigal_community_outreach2.jpeg'
@@ -329,7 +329,7 @@ export const CAMPAIGNS = [
     programme: 'Education & Learning',
     summary: 'Equipping rural students with notebooks, uniforms, and BCT remedial learning access.',
     goalAmount: 250000,
-    raisedAmount: 192000,
+    raisedAmount: 0,
     status: 'ACTIVE',
     featured: false,
     imageUrl: '/images/thisaigal/thisaigal_stationery_drive.jpeg'
@@ -341,8 +341,8 @@ export const CAMPAIGNS = [
     programme: 'Women Empowerment',
     summary: 'Supporting packaging machinery and market linkage for 120 women farmers.',
     goalAmount: 400000,
-    raisedAmount: 400000,
-    status: 'COMPLETED',
+    raisedAmount: 0,
+    status: 'ACTIVE',
     featured: false,
     imageUrl: '/images/thisaigal/thisaigal_tanuvas_seminar.jpeg'
   }
@@ -419,7 +419,7 @@ export const URGENT_DONATION_REQUIREMENTS = [
     title: 'School kits for 220 children',
     summary: 'Help provide notebooks, art supplies, uniforms, and learning support before the new term begins.',
     goalAmount: 125000,
-    raisedAmount: 72000,
+    raisedAmount: 0,
     imageUrl: '/images/thisaigal/thisaigal_children_kits.jpeg',
     link: '/donate?campaign=2'
   },
@@ -429,7 +429,7 @@ export const URGENT_DONATION_REQUIREMENTS = [
     title: 'Safe roofs for rain-affected families',
     summary: 'Fund roofing sheets, dry bedding, and emergency ration kits for families needing immediate shelter.',
     goalAmount: 350000,
-    raisedAmount: 245000,
+    raisedAmount: 0,
     imageUrl: '/images/thisaigal/thisaigal_community_outreach2.jpeg',
     link: '/donate?campaign=1'
   },
@@ -439,7 +439,7 @@ export const URGENT_DONATION_REQUIREMENTS = [
     title: 'Nutrition kits for vulnerable families',
     summary: 'Sponsor monthly dry-ration and essential nutrition support for children, mothers, and elderly residents.',
     goalAmount: 180000,
-    raisedAmount: 98000,
+    raisedAmount: 0,
     imageUrl: '/images/community/community-food-support.jpg',
     link: '/donate'
   },
@@ -449,7 +449,7 @@ export const URGENT_DONATION_REQUIREMENTS = [
     title: 'Essential care for elderly residents',
     summary: 'Help provide medicines, mobility support, and nutritious meals for elderly people living alone.',
     goalAmount: 150000,
-    raisedAmount: 64500,
+    raisedAmount: 0,
     imageUrl: '/images/elderly-care/elderly-care-support.jpg',
     link: '/donate'
   },
@@ -459,7 +459,7 @@ export const URGENT_DONATION_REQUIREMENTS = [
     title: 'Livelihood kits for women entrepreneurs',
     summary: 'Equip women with starter materials and mentoring to build reliable income through local enterprises.',
     goalAmount: 225000,
-    raisedAmount: 118000,
+    raisedAmount: 0,
     imageUrl: '/images/thisaigal/thisaigal_women_rights_campaign.jpeg',
     link: '/donate'
   },
@@ -469,7 +469,7 @@ export const URGENT_DONATION_REQUIREMENTS = [
     title: 'Clean water for resilient villages',
     summary: 'Support drinking-water access, sanitation supplies, and community-led maintenance in rural villages.',
     goalAmount: 275000,
-    raisedAmount: 132000,
+    raisedAmount: 0,
     imageUrl: '/images/nature/forest-background.jpg',
     link: '/donate'
   }

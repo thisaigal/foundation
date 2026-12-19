@@ -125,13 +125,17 @@ export default async function handler(req, res) {
       }
     }
 
-    await supabaseAdmin.from('audit_logs').insert({
-      admin_user_id: donation.donor_user_id || null,
-      action: 'PAYMENT_VERIFIED',
-      entity_name: 'Payment',
-      entity_id: donation.id,
-      details: `Verified gateway payment ${gatewayPaymentId}`
-    });
+    try {
+      await supabaseAdmin.from('audit_logs').insert({
+        admin_user_id: donation.donor_user_id || null,
+        action: 'PAYMENT_VERIFIED',
+        entity_name: 'Payment',
+        entity_id: donation.id,
+        details: `Verified gateway payment ${gatewayPaymentId}`
+      });
+    } catch {
+      // Non-critical audit insert must never fail a verified payment response
+    }
 
     return res.status(200).json({
       id: updatedTx.id,
