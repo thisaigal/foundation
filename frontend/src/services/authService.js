@@ -72,9 +72,9 @@ export const authService = {
 
     try {
       const { data } = await api.post('/auth/login', { email: clean, password });
-      await setSupabaseSessionFast(data?.token, data?.refreshToken);
       const safeUser = sanitizeUserForSession(data);
       saveSession(safeUser, data.token);
+      void setSupabaseSessionFast(data?.token, data?.refreshToken);
       return safeUser;
     } catch (backendErr) {
       const status = backendErr?.response?.status;
@@ -116,9 +116,9 @@ export const authService = {
       if (data?.requiresEmailConfirmation) {
         return data;
       }
-      await setSupabaseSessionFast(data?.token, data?.refreshToken);
       const safeUser = sanitizeUserForSession(data);
       saveSession(safeUser, data.token);
+      void setSupabaseSessionFast(data?.token, data?.refreshToken);
       return safeUser;
     } catch (err) {
       const status = err?.response?.status;
@@ -174,6 +174,22 @@ export const authService = {
     }
     const { data } = await api.post('/auth/reset-password', { token, newPassword });
     return data;
+  },
+
+  async resendConfirmation(email) {
+    const clean = String(email || '').trim().toLowerCase();
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error('Verification email service is not configured.');
+    }
+    const { error } = await supabase.auth.resend({
+      type: 'signup',
+      email: clean,
+      options: { emailRedirectTo: `${window.location.origin}/login` }
+    });
+    if (error) {
+      throw new Error(error.message || 'Unable to resend verification email.');
+    }
+    return { message: `Verification email sent to ${clean}. Please check your inbox and spam folder.` };
   },
 
   async syncActiveSupabaseSession() {

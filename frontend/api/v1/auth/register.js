@@ -1,8 +1,8 @@
-import { createClient } from '@supabase/supabase-js';
 import {
   deleteSupabaseAuthUsersByIdentity,
   enforceRateLimit,
   getSupabaseAdmin,
+  getSupabaseAuthClient,
   readJsonBody,
   sendError,
   validateMandatoryPhone,
@@ -47,15 +47,6 @@ function isSuspiciousEmail(email) {
   return false;
 }
 
-function getSupabasePublicKey() {
-  return (
-    process.env.SUPABASE_ANON_KEY
-    || process.env.VITE_SUPABASE_PUBLISHABLE_KEY
-    || process.env.VITE_SUPABASE_ANON_KEY
-    || ''
-  ).trim();
-}
-
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ message: 'Method not allowed' });
@@ -88,24 +79,18 @@ export default async function handler(req, res) {
     if (isSuspiciousEmail(email)) {
       return res.status(400).json({ message: 'Please use a valid permanent email address.' });
     }
-    const verifiedEmail = await verifyRealEmailAddress(email);
     const verifiedPhone = validateMandatoryPhone(phone);
     if (password.length < 8 || password.length > 128 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
       return res.status(400).json({ message: 'Password must be 8–128 characters with at least one letter and one number.' });
     }
 
-    const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
-    const publicKey = getSupabasePublicKey();
-    if (!supabaseUrl || !publicKey) {
-      return res.status(503).json({ message: 'Authentication service is not configured.' });
-    }
-
     const supabaseAdmin = getSupabaseAdmin();
-    const existing = await supabaseAdmin
-      .from('users')
-      .select('id')
-      .ilike('email', verifiedEmail)
-      .maybeSingle();
+    const authClient = getSupabaseAuthClient();
+
+    const [verifiedEmail, existing] = await Promise.all([
+      verifyRealEmailAddress(email),
+      supabaseAdmin.from('users').select('id').ilike('email', email).maybeSingle()
+    ]);
 
     if (existing.data) {
       return res.status(409).json({ message: 'An account with this email already exists. Please sign in instead.' });
@@ -113,88 +98,67 @@ export default async function handler(req, res) {
 
     enforceRateLimit(req, { keyPrefix: `register-email:${verifiedEmail}`, max: 3, windowMs: 2 * 60 * 1000 });
 
-    // Ensure deleted accounts have no stale auth.users remnant blocking fresh re-registration
-    await deleteSupabaseAuthUsersByIdentity(supabaseAdmin, { email: verifiedEmail });
-
-    const { data: createdData, error: createErr } = await supabaseAdmin.auth.admin.createUser({
-      email: verifiedEmail,
-      password,
-      email_confirm: true,
-      user_metadata: {
+    const origin = String(req.headers.origin || process.env.FRONTEND_URL || 'https://www.thisaigal.org').replace(/\/+$/, '');
+    const signUpOptions = {
+      emailRedirectTo: `${origin}/login`,
+      data: {
         full_name: fullName,
         phone: verifiedPhone,
         role: safeRole
       }
+    };
+
+    let { data, error } = await authClient.auth.signUp({
+      email: verifiedEmail,
+      password,
+      options: signUpOptions
     });
 
-    if (createErr || !createdData?.user?.id) {
-      const msg = String(createErr?.message || 'Unable to register account.');
+    // If a previously admin-deleted user left an orphaned auth.users entry, clear it once and retry signUp
+    if (error && /already|registered/i.test(String(error.message || ''))) {
+      await deleteSupabaseAuthUsersByIdentity(supabaseAdmin, { email: verifiedEmail });
+      const retry = await authClient.auth.signUp({
+        email: verifiedEmail,
+        password,
+        options: signUpOptions
+      });
+      data = retry.data;
+      error = retry.error;
+    }
+
+    if (error) {
+      const msg = String(error.message || 'Unable to register account.');
       const lower = msg.toLowerCase();
+      if (error.status === 429 || error.code === 'over_email_send_rate_limit' || /rate limit|too many|security purposes/i.test(lower)) {
+        return res.status(429).json({
+          message: 'Verification email delivery is temporarily busy. Please wait 1–2 minutes and try again, or donate as a Guest Donor.'
+        });
+      }
       return res.status(lower.includes('already') || lower.includes('registered') ? 409 : 400).json({ message: msg });
     }
 
-    const newAuthUser = createdData.user;
-
-    let { data: profile } = await supabaseAdmin
-      .from('users')
-      .select('id, supabase_auth_id, unique_id, full_name, email, phone, permissions, active, role:roles(name)')
-      .eq('supabase_auth_id', newAuthUser.id)
-      .maybeSingle();
-
-    if (!profile) {
-      const { data: roleRow } = await supabaseAdmin
-        .from('roles')
-        .select('id, name')
-        .eq('name', safeRole)
-        .maybeSingle();
-
-      if (roleRow?.id) {
-        const year = new Date().getFullYear();
-        const suffix = Math.random().toString(16).slice(2, 8).toUpperCase().padEnd(6, '0');
-        const generatedUniqueId = `TC-${safeRole === 'ASSISTANCE_APPLICANT' ? 'APP' : 'DNR'}-${year}-${suffix}`;
-        const { data: insertedProfile } = await supabaseAdmin
-          .from('users')
-          .upsert({
-            supabase_auth_id: newAuthUser.id,
-            unique_id: generatedUniqueId,
-            full_name: fullName,
-            email: verifiedEmail,
-            phone: verifiedPhone,
-            role_id: roleRow.id,
-            permissions: '',
-            active: true
-          }, { onConflict: 'email' })
-          .select('id, supabase_auth_id, unique_id, full_name, email, phone, permissions, active, role:roles(name)')
-          .maybeSingle();
-        if (insertedProfile) profile = insertedProfile;
-      }
-    }
-
-    const authClient = createClient(supabaseUrl, publicKey, {
-      auth: { persistSession: false, autoRefreshToken: false }
-    });
-
-    const { data: signInData, error: signInErr } = await authClient.auth.signInWithPassword({
-      email: verifiedEmail,
-      password
-    });
-
     try {
       await supabaseAdmin.from('audit_logs').insert({
-        admin_user_id: profile?.id || null,
+        admin_user_id: null,
         action: 'USER_REGISTERED',
         entity_name: 'User',
-        entity_id: profile?.id || null,
-        details: `Instant ${safeRole} registration for ${verifiedEmail}`
+        entity_id: null,
+        details: `Public ${safeRole} signup for ${verifiedEmail}`
       });
     } catch {
       // Never block signup on secondary audit log insert
     }
 
-    if (signInErr || !signInData?.session?.access_token) {
+    if (data?.session?.access_token && data?.user) {
+      const { data: profile } = await supabaseAdmin
+        .from('users')
+        .select('id, supabase_auth_id, unique_id, full_name, email, phone, permissions, active, role:roles(name)')
+        .eq('supabase_auth_id', data.user.id)
+        .maybeSingle();
+
       return res.status(200).json({
-        id: profile?.id || newAuthUser.id,
-        supabaseAuthId: newAuthUser.id,
+        id: profile?.id || data.user.id,
+        supabaseAuthId: data.user.id,
         uniqueId: profile?.unique_id || '',
         fullName: profile?.full_name || fullName,
         email: verifiedEmail,
@@ -202,23 +166,17 @@ export default async function handler(req, res) {
         role: profile?.role?.name || safeRole,
         permissions: [],
         active: profile ? profile.active !== false : true,
-        requiresEmailConfirmation: false,
-        message: 'Account created successfully. Please sign in with your new credentials.'
+        token: data.session.access_token,
+        refreshToken: data.session.refresh_token
       });
     }
 
     return res.status(200).json({
-      id: profile?.id || newAuthUser.id,
-      supabaseAuthId: newAuthUser.id,
-      uniqueId: profile?.unique_id || '',
-      fullName: profile?.full_name || fullName,
+      requiresEmailConfirmation: true,
       email: verifiedEmail,
-      phone: profile?.phone || verifiedPhone,
-      role: profile?.role?.name || safeRole,
-      permissions: [],
-      active: profile ? profile.active !== false : true,
-      token: signInData.session.access_token,
-      refreshToken: signInData.session.refresh_token
+      fullName,
+      role: safeRole,
+      message: `Confirmation email sent to ${verifiedEmail}. Please check your inbox (and spam folder), verify your email link, and then sign in.`
     });
   } catch (err) {
     return sendError(res, err);

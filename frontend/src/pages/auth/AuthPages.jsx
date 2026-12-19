@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
+import { authService } from '../../services/authService';
 import { ROLE_LABELS, ROLES, getDefaultDashboardForRole } from '../../utils/rbac';
 import { isSafeInternalRedirect, validateEmailReason, validatePasswordStrength, validatePhone } from '../../utils/security';
 
@@ -52,6 +53,9 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [confirmEmailTarget, setConfirmEmailTarget] = useState('');
+  const [resending, setResending] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
   if (user) {
@@ -61,6 +65,8 @@ export function LoginPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    setNotice('');
+    setConfirmEmailTarget('');
     const cleanId = email.trim();
     const isUniqueId = /^TC-[A-Z]{3}-\d{4}-[A-Z0-9]+$/i.test(cleanId);
     if (!isUniqueId) {
@@ -83,8 +89,26 @@ export function LoginPage() {
       navigate(target, { replace: true });
     } catch (err) {
       setError(err.message || 'Sign in failed.');
+      if (err?.needsConfirmation || /confirm/i.test(String(err?.message || ''))) {
+        setConfirmEmailTarget(err?.email || (isUniqueId ? '' : cleanId.toLowerCase()));
+      }
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleResendConfirmation = async () => {
+    if (!confirmEmailTarget) return;
+    setResending(true);
+    setNotice('');
+    try {
+      const res = await authService.resendConfirmation(confirmEmailTarget);
+      setNotice(res.message);
+      setError('');
+    } catch (err) {
+      setError(err.message || 'Unable to resend confirmation email right now.');
+    } finally {
+      setResending(false);
     }
   };
 
@@ -97,7 +121,22 @@ export function LoginPage() {
           Access your Donor Dashboard, Applicant Tracking, or Staff Portal.
         </p>
 
-        {error && <div className="alert alert-danger py-2 small" role="alert">{error}</div>}
+        {notice && <div className="alert alert-success py-2 small" role="status">{notice}</div>}
+        {error && (
+          <div className="alert alert-danger py-2 small" role="alert">
+            <div>{error}</div>
+            {confirmEmailTarget && (
+              <button
+                type="button"
+                className="btn btn-outline-danger btn-sm mt-2"
+                disabled={resending}
+                onClick={handleResendConfirmation}
+              >
+                {resending ? 'Sending link...' : `Resend confirmation email to ${confirmEmailTarget}`}
+              </button>
+            )}
+          </div>
+        )}
 
         <div className="mb-3">
           <label htmlFor="login-email" className="form-label fw-semibold">Email Address or Unique ID</label>
@@ -221,7 +260,14 @@ export function DonorRegisterPage() {
         </div>
 
         {error && <div className="alert alert-danger py-2 small" role="alert">{error}</div>}
-        {notice && <div className="alert alert-success py-2 small" role="status">{notice}</div>}
+        {notice && (
+          <div className="alert alert-success py-2 small" role="status">
+            <div>{notice}</div>
+            <div className="mt-2">
+              <Link to="/login" className="btn btn-ngo-primary btn-sm">Go to Sign In &rarr;</Link>
+            </div>
+          </div>
+        )}
 
         <div className="mb-3">
           <label className="form-label fw-semibold">Full Name *</label>
@@ -341,7 +387,14 @@ export function ApplicantRegisterPage() {
         </p>
 
         {error && <div className="alert alert-danger py-2 small" role="alert">{error}</div>}
-        {notice && <div className="alert alert-success py-2 small" role="status">{notice}</div>}
+        {notice && (
+          <div className="alert alert-success py-2 small" role="status">
+            <div>{notice}</div>
+            <div className="mt-2">
+              <Link to="/login" className="btn btn-ngo-primary btn-sm">Go to Sign In &rarr;</Link>
+            </div>
+          </div>
+        )}
 
         <div className="mb-3">
           <label className="form-label fw-semibold">Full Name *</label>

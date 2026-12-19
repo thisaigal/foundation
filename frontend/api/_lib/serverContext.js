@@ -121,6 +121,27 @@ export async function verifyRealEmailAddress(email) {
     throw err;
   }
 
+  const TRUSTED_MX_PROVIDERS = new Set([
+    'gmail.com',
+    'googlemail.com',
+    'outlook.com',
+    'hotmail.com',
+    'live.com',
+    'msn.com',
+    'yahoo.com',
+    'ymail.com',
+    'icloud.com',
+    'me.com',
+    'proton.me',
+    'protonmail.com',
+    'zoho.com',
+    'rediffmail.com',
+    'aol.com'
+  ]);
+  if (TRUSTED_MX_PROVIDERS.has(domain)) {
+    return clean;
+  }
+
   if (getCachedDomainValid(domain)) {
     return clean;
   }
@@ -178,6 +199,11 @@ export async function verifyRealEmailAddress(email) {
   }
 }
 
+let cachedSupabaseAdmin = null;
+let cachedSupabaseAdminKey = '';
+let cachedSupabaseAuthClient = null;
+let cachedSupabaseAuthKey = '';
+
 export function getSupabaseAdmin() {
   const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
   const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
@@ -186,9 +212,37 @@ export function getSupabaseAdmin() {
     err.statusCode = 503;
     throw err;
   }
-  return createClient(url, serviceKey, {
-    auth: { persistSession: false, autoRefreshToken: false }
-  });
+  const cacheKey = `${url}|${serviceKey}`;
+  if (!cachedSupabaseAdmin || cachedSupabaseAdminKey !== cacheKey) {
+    cachedSupabaseAdmin = createClient(url, serviceKey, {
+      auth: { persistSession: false, autoRefreshToken: false }
+    });
+    cachedSupabaseAdminKey = cacheKey;
+  }
+  return cachedSupabaseAdmin;
+}
+
+export function getSupabaseAuthClient() {
+  const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
+  const publicKey = (
+    process.env.SUPABASE_ANON_KEY
+    || process.env.VITE_SUPABASE_PUBLISHABLE_KEY
+    || process.env.VITE_SUPABASE_ANON_KEY
+    || ''
+  ).trim();
+  if (!url || !publicKey) {
+    const err = new Error('Supabase authentication is not configured.');
+    err.statusCode = 503;
+    throw err;
+  }
+  const cacheKey = `${url}|${publicKey}`;
+  if (!cachedSupabaseAuthClient || cachedSupabaseAuthKey !== cacheKey) {
+    cachedSupabaseAuthClient = createClient(url, publicKey, {
+      auth: { persistSession: false, autoRefreshToken: false }
+    });
+    cachedSupabaseAuthKey = cacheKey;
+  }
+  return cachedSupabaseAuthClient;
 }
 
 export function getRazorpayCredentials() {

@@ -1,20 +1,11 @@
-import { createClient } from '@supabase/supabase-js';
 import {
   enforceRateLimit,
   getSupabaseAdmin,
+  getSupabaseAuthClient,
   readJsonBody,
   sendError,
   verifyRealEmailAddress
 } from '../../_lib/serverContext.js';
-
-function getSupabasePublicKey() {
-  return (
-    process.env.SUPABASE_ANON_KEY
-    || process.env.VITE_SUPABASE_PUBLISHABLE_KEY
-    || process.env.VITE_SUPABASE_ANON_KEY
-    || ''
-  ).trim();
-}
 
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
@@ -32,13 +23,8 @@ export default async function handler(req, res) {
 
     enforceRateLimit(req, { keyPrefix: 'auth-login', max: 20, windowMs: 60 * 1000 });
 
-    const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
-    const publicKey = getSupabasePublicKey();
-    if (!supabaseUrl || !publicKey) {
-      return res.status(503).json({ message: 'Supabase authentication is not configured.' });
-    }
-
     const supabaseAdmin = getSupabaseAdmin();
+    const authClient = getSupabaseAuthClient();
     const looksLikeEmail = identifier.includes('@');
 
     let profileQuery = supabaseAdmin
@@ -66,9 +52,6 @@ export default async function handler(req, res) {
       return res.status(403).json({ message: 'This account has been deactivated by an administrator.' });
     }
 
-    const authClient = createClient(supabaseUrl, publicKey, {
-      auth: { persistSession: false, autoRefreshToken: false }
-    });
     const { data: authData, error: authErr } = await authClient.auth.signInWithPassword({
       email: emailToSignIn.toLowerCase(),
       password
@@ -88,13 +71,23 @@ export default async function handler(req, res) {
       }
       const errMsg = String(authErr?.message || '').toLowerCase();
       if (errMsg.includes('confirm')) {
-        return res.status(403).json({ message: 'Please confirm your real email address via the verification link before signing in.' });
+        return res.status(403).json({
+          message: 'Your email address is not confirmed yet. Please click the verification link sent to your email during registration before signing in.',
+          needsConfirmation: true,
+          email: emailToSignIn.toLowerCase()
+        });
       }
-      return res.status(401).json({ message: 'Invalid email / Unique ID or password.' });
+      return res.status(401).json({
+        message: 'Incorrect password. Please retry or click "Forgot password?" to reset it.'
+      });
     }
 
     if (!authData.user.email_confirmed_at) {
-      return res.status(403).json({ message: 'Your email address is not verified yet. Please confirm it before signing in.' });
+      return res.status(403).json({
+        message: 'Your email address is not verified yet. Please confirm the link in your inbox before signing in.',
+        needsConfirmation: true,
+        email: emailToSignIn.toLowerCase()
+      });
     }
 
     try {

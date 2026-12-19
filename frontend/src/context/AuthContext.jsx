@@ -272,6 +272,9 @@ export function AuthProvider({ children }) {
         setPasswordRecoveryActive(true);
       }
       if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session) {
+        if (event === 'SIGNED_IN' && session.access_token && localStorage.getItem('ngo_jwt') === session.access_token) {
+          return;
+        }
         try {
           const synced = await authService.syncActiveSupabaseSession();
           if (mounted && synced) {
@@ -419,7 +422,10 @@ export function AuthProvider({ children }) {
       if (errStatus === 400 || errStatus === 401 || errStatus === 403 || errStatus === 429) {
         registerFailedAttempt(loginAttemptsRef, cleanIdentifier, 'login', 'Auth');
         recordAudit('LOGIN_FAILED', 'Auth', `Failed login attempt for ${cleanIdentifier}.`, { email: cleanIdentifier, role: ROLES.PUBLIC_VISITOR });
-        throw new Error(err?.response?.data?.message || 'Invalid credentials.');
+        const loginErr = new Error(err?.response?.data?.message || 'Incorrect password. Please retry or click "Forgot password?".');
+        loginErr.needsConfirmation = Boolean(err?.response?.data?.needsConfirmation);
+        loginErr.email = err?.response?.data?.email || '';
+        throw loginErr;
       }
       if (err?.message?.includes('restricted to Trust Staff')) {
         throw err;
