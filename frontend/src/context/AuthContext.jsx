@@ -51,29 +51,17 @@ const persisted = (key, fallback) => {
   return [value, update];
 };
 
-const SEEDED_DONATIONS = [
-  {
-    id: 'DON-80G-1001',
-    donorUserId: 'usr-donor-1',
-    donorUniqueId: 'TC-DNR-2026-1001',
-    donorName: 'Kavitha Ramanathan',
-    donorEmail: 'donor@ngoplatform.org',
-    donorPhone: '9876501234',
-    amount: 2500,
-    frequency: 'ONE_TIME',
-    purpose: 'Monsoon Shelter Repair & Emergency Relief Drive',
-    campaignId: 1,
-    programmeId: null,
-    anonymousPublic: false,
-    isGuest: false,
-    status: 'SUCCESS',
-    gatewayOrderId: 'ORD-TC-1001',
-    gatewayPaymentId: 'PAY-GW-1001',
-    receiptNumber: '80G-2026-1001',
-    verifiedAt: '2026-11-22T10:15:00Z',
-    createdAt: '2026-11-22'
+const SEEDED_DONATIONS = [];
+
+// Clean up any legacy cached sample donations from prior browser sessions
+try {
+  if (typeof window !== 'undefined' && window.localStorage) {
+    window.localStorage.removeItem('ngo_donations_v2');
+    window.localStorage.removeItem('ngo_used_payment_ids');
   }
-];
+} catch {
+  // Ignore storage access errors
+}
 
 // Seeded plaintext credentials are never embedded in client bundles.
 
@@ -116,8 +104,8 @@ export function AuthProvider({ children }) {
   const [annualReports, setAnnualReports] = persisted('annualReports_v2', DEFAULT_ANNUAL_REPORTS);
   const [policiesContent, setPoliciesContent] = persisted('policies_content_v1', DEFAULT_POLICIES);
 
-  const [donations, setDonations] = persisted('donations_v2', SEEDED_DONATIONS);
-  const [usedPaymentIds, setUsedPaymentIds] = persisted('used_payment_ids', ['PAY-GW-1001']);
+  const [donations, setDonations] = persisted('donations_v3', SEEDED_DONATIONS);
+  const [usedPaymentIds, setUsedPaymentIds] = persisted('used_payment_ids_v2', []);
   const [volunteers, setVolunteers] = useState([]);
   const [partnerships, setPartnerships] = useState([]);
   const [enquiries, setEnquiries] = useState([]);
@@ -226,7 +214,7 @@ export function AuthProvider({ children }) {
         if (subscribersRes.status === 'fulfilled' && subscribersRes.value) setSubscribers(subscribersRes.value);
         if (assistanceRes.status === 'fulfilled' && assistanceRes.value) setAssistanceRequests(assistanceRes.value);
         if (contributionsRes.status === 'fulfilled' && contributionsRes.value) setContributions(contributionsRes.value);
-        if (donationsRes.status === 'fulfilled' && donationsRes.value?.length) setDonations(donationsRes.value);
+        if (donationsRes.status === 'fulfilled' && Array.isArray(donationsRes.value)) setDonations(donationsRes.value);
         results.forEach((result) => {
           if (result.status === 'rejected') console.error('Supabase admin data hydration failed:', result.reason);
         });
@@ -245,11 +233,7 @@ export function AuthProvider({ children }) {
       try {
         const serverRows = await donationService.getMyDonations(account.email);
         if (!mounted || !Array.isArray(serverRows)) return;
-        setDonations((prev) => {
-          const serverById = new Map(serverRows.map((row) => [String(row.id), row]));
-          const remainingLocal = prev.filter((item) => !serverById.has(String(item.id)));
-          return [...serverRows, ...remainingLocal];
-        });
+        setDonations(serverRows);
       } catch {
         // Keep existing local state if network fails
       }
@@ -296,7 +280,7 @@ export function AuthProvider({ children }) {
         setPasswordRecoveryActive(false);
         setUser(null);
         setDonations(SEEDED_DONATIONS);
-        setUsedPaymentIds(['PAY-GW-1001']);
+        setUsedPaymentIds([]);
         clearSupabaseAdminData();
       }
     });
@@ -977,11 +961,7 @@ export function AuthProvider({ children }) {
     if (!targetEmail) return [];
     const serverRows = await donationService.getMyDonations(targetEmail);
     if (Array.isArray(serverRows)) {
-      setDonations((prev) => {
-        const serverById = new Map(serverRows.map((row) => [String(row.id), row]));
-        const remainingLocal = prev.filter((item) => !serverById.has(String(item.id)));
-        return [...serverRows, ...remainingLocal];
-      });
+      setDonations(serverRows);
       return serverRows;
     }
     return [];
@@ -994,7 +974,7 @@ export function AuthProvider({ children }) {
     setPasswordRecoveryActive(false);
     setUser(null);
     setDonations(SEEDED_DONATIONS);
-    setUsedPaymentIds(['PAY-GW-1001']);
+    setUsedPaymentIds([]);
     clearSupabaseAdminData();
     await authService.logout();
   };

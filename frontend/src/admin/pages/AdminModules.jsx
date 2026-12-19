@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import DataTable from '../components/DataTable';
 import ImageInput from '../components/ImageInput';
@@ -1406,6 +1406,18 @@ export function AdminDonations() {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    adminService.listDonations()
+      .then((rows) => {
+        if (active && Array.isArray(rows)) {
+          setDonations(rows);
+        }
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   const handleLookup = (e) => {
     e.preventDefault();
