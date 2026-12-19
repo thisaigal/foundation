@@ -74,13 +74,17 @@ export default async function handler(req, res) {
     });
 
     if (authErr || !authData?.session?.access_token || !authData?.user) {
-      await supabaseAdmin.from('audit_logs').insert({
-        admin_user_id: profile?.id || null,
-        action: 'LOGIN_FAILED',
-        entity_name: 'Auth',
-        entity_id: profile?.id || null,
-        details: `Failed sign-in attempt for ${emailToSignIn.toLowerCase()}`
-      }).catch(() => {});
+      try {
+        await supabaseAdmin.from('audit_logs').insert({
+          admin_user_id: profile?.id || null,
+          action: 'LOGIN_FAILED',
+          entity_name: 'Auth',
+          entity_id: profile?.id || null,
+          details: `Failed sign-in attempt for ${emailToSignIn.toLowerCase()}`
+        });
+      } catch {
+        // Ignore audit insert failure
+      }
       const errMsg = String(authErr?.message || '').toLowerCase();
       if (errMsg.includes('confirm')) {
         return res.status(403).json({ message: 'Please confirm your real email address via the verification link before signing in.' });
@@ -92,13 +96,17 @@ export default async function handler(req, res) {
       return res.status(403).json({ message: 'Your email address is not verified yet. Please confirm it before signing in.' });
     }
 
-    await supabaseAdmin.from('audit_logs').insert({
-      admin_user_id: profile?.id || null,
-      action: 'USER_LOGIN',
-      entity_name: 'Auth',
-      entity_id: profile?.id || null,
-      details: `Signed in (${profile?.role?.name || 'DONOR'})`
-    }).catch(() => {});
+    try {
+      await supabaseAdmin.from('audit_logs').insert({
+        admin_user_id: profile?.id || null,
+        action: 'USER_LOGIN',
+        entity_name: 'Auth',
+        entity_id: profile?.id || null,
+        details: `Signed in (${profile?.role?.name || 'DONOR'})`
+      });
+    } catch {
+      // Ignore audit insert failure
+    }
 
     const meta = authData.user.user_metadata || {};
     return res.status(200).json({
