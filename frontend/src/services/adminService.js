@@ -57,6 +57,14 @@ export const adminService = {
     const { data } = await api.delete('/admin/audit-logs', { data: { ids } });
     return data;
   },
+  async getStorageUsage() {
+    const { data } = await api.get('/admin/audit-logs?view=storage');
+    return data;
+  },
+  async cleanupStorage(target, extra = {}) {
+    const { data } = await api.post('/admin/audit-logs', { action: 'CLEANUP_STORAGE', target, ...extra });
+    return data;
+  },
   async listDonations() {
     const { data } = await api.get('/admin/donations');
     return data;

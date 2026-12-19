@@ -130,6 +130,8 @@ export function AuthProvider({ children }) {
   const loginAttemptsRef = useRef(new Map());
   const trackAttemptsRef = useRef(new Map());
   const gatewayOrderSecretsRef = useRef(new Map());
+  const lastAdminHydratedRef = useRef(0);
+  const lastDonorHydratedRef = useRef('');
 
   const checkRateLimit = (mapRef, key, label) => {
     const now = Date.now();
@@ -146,7 +148,7 @@ export function AuthProvider({ children }) {
     const withinWindow = current && (now - current.firstAttemptAt < 120000);
     const count = withinWindow ? current.count + 1 : 1;
     const firstAttemptAt = withinWindow ? current.firstAttemptAt : now;
-    const lockedUntil = count >= 5 ? now + 60000 : 0;
+    const lockedUntil = count >= 8 ? now + 30000 : 0;
     mapRef.current.set(key, { count, firstAttemptAt, lockedUntil });
     if (lockedUntil) {
       recordAudit('RATE_LIMIT_LOCKOUT', entityName, `Temporarily locked ${key} after ${count} failed ${actionName} attempts.`);
@@ -181,8 +183,9 @@ export function AuthProvider({ children }) {
     let mounted = true;
     let publicHydrationPromise = Promise.resolve();
     let adminHydrationPromise = null;
-    const hydrateAdminData = () => {
+    const hydrateAdminData = (force = false) => {
       if (adminHydrationPromise) return adminHydrationPromise;
+      if (!force && Date.now() - lastAdminHydratedRef.current < 8000) return Promise.resolve();
       adminHydrationPromise = publicHydrationPromise.then(() => Promise.allSettled([
         supabaseDataService.fetchProgrammes(),
         supabaseDataService.fetchInstitutions(),
@@ -227,6 +230,7 @@ export function AuthProvider({ children }) {
         results.forEach((result) => {
           if (result.status === 'rejected') console.error('Supabase admin data hydration failed:', result.reason);
         });
+        lastAdminHydratedRef.current = Date.now();
       }).finally(() => {
         adminHydrationPromise = null;
       });
@@ -235,6 +239,9 @@ export function AuthProvider({ children }) {
 
     const hydrateDonorDonations = async (account) => {
       if (!account?.email || isAdminConsoleRole(account.role)) return;
+      const key = `${account.email.toLowerCase()}`;
+      if (lastDonorHydratedRef.current === key) return;
+      lastDonorHydratedRef.current = key;
       try {
         const serverRows = await donationService.getMyDonations(account.email);
         if (!mounted || !Array.isArray(serverRows)) return;
@@ -279,6 +286,8 @@ export function AuthProvider({ children }) {
           console.error('Supabase session synchronization failed:', error);
         }
       } else if (event === 'SIGNED_OUT') {
+        lastAdminHydratedRef.current = 0;
+        lastDonorHydratedRef.current = '';
         localStorage.removeItem('ngo_jwt');
         localStorage.removeItem('ngo_user');
         setPasswordRecoveryActive(false);
@@ -415,9 +424,12 @@ export function AuthProvider({ children }) {
       if (err?.message?.includes('restricted to Trust Staff')) {
         throw err;
       }
+      if (err?.code === 'ECONNABORTED' || /timeout/i.test(String(err?.message || ''))) {
+        throw new Error('Sign-in took too long to respond. Please check your connection and try again.');
+      }
       if (!ENABLE_LOCAL_DEMO) {
         registerFailedAttempt(loginAttemptsRef, cleanIdentifier, 'login', 'Auth');
-        throw new Error('Authentication service is currently unavailable. Please try again shortly.');
+        throw new Error(err?.message || 'Authentication service is currently unavailable. Please try again shortly.');
       }
 
       const directory = await ensureSeededUsers();

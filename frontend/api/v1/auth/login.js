@@ -22,7 +22,6 @@ export default async function handler(req, res) {
   }
 
   try {
-    enforceRateLimit(req, { keyPrefix: 'auth-login', max: 10, windowMs: 60 * 1000 });
     const body = await readJsonBody(req);
     const identifier = String(body.email || body.identifier || '').trim();
     const password = String(body.password || '');
@@ -30,6 +29,8 @@ export default async function handler(req, res) {
     if (!identifier || !password) {
       return res.status(400).json({ message: 'Email / Unique ID and password are required.' });
     }
+
+    enforceRateLimit(req, { keyPrefix: 'auth-login', max: 20, windowMs: 60 * 1000 });
 
     const supabaseUrl = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();
     const publicKey = getSupabasePublicKey();
@@ -40,10 +41,6 @@ export default async function handler(req, res) {
     const supabaseAdmin = getSupabaseAdmin();
     const looksLikeEmail = identifier.includes('@');
 
-    if (looksLikeEmail) {
-      await verifyRealEmailAddress(identifier);
-    }
-
     let profileQuery = supabaseAdmin
       .from('users')
       .select('id, supabase_auth_id, unique_id, full_name, email, phone, permissions, active, role:roles(name)');
@@ -52,16 +49,20 @@ export default async function handler(req, res) {
       ? profileQuery.ilike('email', identifier.toLowerCase())
       : profileQuery.ilike('unique_id', identifier.toUpperCase());
 
-    const { data: profile } = await profileQuery.maybeSingle();
-    const emailToSignIn = looksLikeEmail ? identifier.toLowerCase() : profile?.email;
+    const [, profileRes] = await Promise.all([
+      looksLikeEmail ? verifyRealEmailAddress(identifier) : Promise.resolve(null),
+      profileQuery.maybeSingle()
+    ]);
 
-    if (!emailToSignIn) {
-      return res.status(401).json({ message: 'No active account found for that email or Unique ID.' });
+    const profile = profileRes?.data || null;
+    if (!profile || !profile.email) {
+      return res.status(401).json({ message: 'No active account found for that email or Unique ID. If your account was deleted, please create a new account.' });
     }
+    const emailToSignIn = profile.email;
     if (!looksLikeEmail) {
       await verifyRealEmailAddress(emailToSignIn);
     }
-    if (profile && profile.active === false) {
+    if (profile.active === false) {
       return res.status(403).json({ message: 'This account has been deactivated by an administrator.' });
     }
 

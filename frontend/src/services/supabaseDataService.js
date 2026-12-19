@@ -808,8 +808,19 @@ export const supabaseDataService = {
 
   async deleteGalleryItem(id) {
     if (!this.isEnabled()) throw new Error('Supabase is not configured for gallery management.');
+    const { data: existing } = await supabase.from('gallery').select('file_url').eq('id', id).maybeSingle();
     const { error } = await supabase.from('gallery').delete().eq('id', id);
     if (error) throw error;
+
+    const url = String(existing?.file_url || '');
+    const marker = '/storage/v1/object/public/ngo-media/';
+    const idx = url.indexOf(marker);
+    if (idx !== -1) {
+      const storagePath = decodeURIComponent(url.slice(idx + marker.length));
+      if (storagePath) {
+        await supabase.storage.from('ngo-media').remove([storagePath]).catch(() => {});
+      }
+    }
   },
 
   async createImpactStatistic(item) {

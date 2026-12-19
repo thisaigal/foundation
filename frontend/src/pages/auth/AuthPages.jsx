@@ -1,11 +1,51 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
-import { ROLES, getDefaultDashboardForRole } from '../../utils/rbac';
+import { ROLE_LABELS, ROLES, getDefaultDashboardForRole } from '../../utils/rbac';
 import { isSafeInternalRedirect, validateEmailReason, validatePasswordStrength, validatePhone } from '../../utils/security';
 
+function AlreadySignedInCard({ user, logout, navigate, defaultTitle = 'Already Signed In' }) {
+  const [switching, setSwitching] = useState(false);
+  const target = getDefaultDashboardForRole(user?.role);
+
+  return (
+    <div className="container py-5" style={{ maxWidth: '480px' }}>
+      <div className="card ngo-card p-4 p-md-5 shadow text-center">
+        <span className="section-eyebrow mb-1">Active Session</span>
+        <h2 className="fw-bold text-ngo-primary mb-2">{defaultTitle}</h2>
+        <p className="small text-muted mb-3">
+          You are currently signed in as <strong>{user.fullName || user.email}</strong>{' '}
+          <span className="badge bg-light text-dark border ms-1">{ROLE_LABELS[user.role] || user.role}</span>
+        </p>
+        {user.uniqueId && (
+          <div className="small mb-3">
+            Unique ID: <code className="fw-semibold">{user.uniqueId}</code>
+          </div>
+        )}
+        <div className="d-grid gap-2">
+          <button type="button" className="btn btn-ngo-primary" onClick={() => navigate(target, { replace: true })}>
+            Go to My Dashboard
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline-secondary"
+            disabled={switching}
+            onClick={async () => {
+              setSwitching(true);
+              await logout();
+              setSwitching(false);
+            }}
+          >
+            {switching ? 'Signing out...' : 'Sign Out & Switch Account'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export function LoginPage() {
-  const { loginWithBackend } = useAuth();
+  const { user, logout, loginWithBackend } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const redirectTarget = params.get('redirect');
@@ -13,6 +53,10 @@ export function LoginPage() {
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  if (user) {
+    return <AlreadySignedInCard user={user} logout={logout} navigate={navigate} />;
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -107,7 +151,7 @@ export function LoginPage() {
 }
 
 export function DonorRegisterPage() {
-  const { registerAccount } = useAuth();
+  const { user, logout, registerAccount } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const redirectTarget = params.get('redirect');
@@ -116,6 +160,10 @@ export function DonorRegisterPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  if (user) {
+    return <AlreadySignedInCard user={user} logout={logout} navigate={navigate} defaultTitle="Account Already Active" />;
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -219,7 +267,7 @@ export function DonorRegisterPage() {
 }
 
 export function ApplicantRegisterPage() {
-  const { registerAccount } = useAuth();
+  const { user, logout, registerAccount } = useAuth();
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [formStartedAt] = useState(() => Date.now());
@@ -236,6 +284,10 @@ export function ApplicantRegisterPage() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  if (user) {
+    return <AlreadySignedInCard user={user} logout={logout} navigate={navigate} defaultTitle="Account Already Active" />;
+  }
 
   const handleSubmit = async (e) => {
     e.preventDefault();

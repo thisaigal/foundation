@@ -43,13 +43,22 @@ async function resolveSupabaseUserProfile(supabaseUser, accessToken) {
 
   if (dbProfile) {
     if (dbProfile.active === false) {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut().catch(() => {});
       throw new Error('This account has been deactivated by an administrator.');
     }
     return sanitizeUserForSession({ ...dbProfile, token: accessToken });
   }
 
-  return sanitizeUserForSession({ ...fallback, token: accessToken });
+  await supabase.auth.signOut().catch(() => {});
+  throw new Error('This account no longer exists in TrustConnect. Please create a new account or contact support.');
+}
+
+function setSupabaseSessionFast(accessToken, refreshToken) {
+  if (!isSupabaseConfigured || !supabase || !accessToken || !refreshToken) return Promise.resolve();
+  return Promise.race([
+    supabase.auth.setSession({ access_token: accessToken, refresh_token: refreshToken }),
+    new Promise((resolve) => setTimeout(resolve, 1500))
+  ]).catch(() => {});
 }
 
 function saveSession(safeUser, token) {
@@ -63,16 +72,7 @@ export const authService = {
 
     try {
       const { data } = await api.post('/auth/login', { email: clean, password });
-      if (isSupabaseConfigured && supabase && data?.token && data?.refreshToken) {
-        try {
-          await supabase.auth.setSession({
-            access_token: data.token,
-            refresh_token: data.refreshToken
-          });
-        } catch {
-          // Ignore if session hydration fails; token is persisted below
-        }
-      }
+      await setSupabaseSessionFast(data?.token, data?.refreshToken);
       const safeUser = sanitizeUserForSession(data);
       saveSession(safeUser, data.token);
       return safeUser;
@@ -116,12 +116,7 @@ export const authService = {
       if (data?.requiresEmailConfirmation) {
         return data;
       }
-      if (isSupabaseConfigured && supabase && data?.token && data?.refreshToken) {
-        await supabase.auth.setSession({
-          access_token: data.token,
-          refresh_token: data.refreshToken
-        }).catch(() => {});
-      }
+      await setSupabaseSessionFast(data?.token, data?.refreshToken);
       const safeUser = sanitizeUserForSession(data);
       saveSession(safeUser, data.token);
       return safeUser;

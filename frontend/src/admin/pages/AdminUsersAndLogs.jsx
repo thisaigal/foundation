@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
-import { ROLE_LABELS, ROLES, STAFF_PERMISSIONS } from '../../utils/rbac';
+import { ROLE_LABELS, ROLES, STAFF_PERMISSIONS, isAdminConsoleRole } from '../../utils/rbac';
 import { validateEmail, validatePhone } from '../../utils/security';
 import { adminService } from '../../services/adminService';
 import { supabaseDataService } from '../../services/supabaseDataService';
@@ -26,9 +26,32 @@ export function AdminUserManagement() {
     permissions: ['HELP_REQUESTS', 'ASSISTANCE_INTAKE']
   });
   const [editingUser, setEditingUser] = useState(null);
+  const [directoryTab, setDirectoryTab] = useState('STAFF');
+  const [searchTerm, setSearchTerm] = useState('');
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+
+  const staffUsers = useMemo(() => users.filter((u) => isAdminConsoleRole(u.role)), [users]);
+  const donorUsers = useMemo(() => users.filter((u) => u.role === ROLES.DONOR), [users]);
+  const applicantUsers = useMemo(() => users.filter((u) => u.role === ROLES.ASSISTANCE_APPLICANT), [users]);
+
+  const visibleUsers = useMemo(() => {
+    const base = directoryTab === 'STAFF'
+      ? staffUsers
+      : directoryTab === 'DONORS'
+        ? donorUsers
+        : directoryTab === 'APPLICANTS'
+          ? applicantUsers
+          : users;
+    const q = searchTerm.trim().toLowerCase();
+    if (!q) return base;
+    return base.filter((u) => (
+      `${u.fullName} ${u.email} ${u.phone || ''} ${u.uniqueId || ''} ${u.role}`
+        .toLowerCase()
+        .includes(q)
+    ));
+  }, [directoryTab, staffUsers, donorUsers, applicantUsers, users, searchTerm]);
 
   const loadUsers = async () => {
     try {
@@ -175,14 +198,14 @@ export function AdminUserManagement() {
 
   const handleDeleteUser = async (targetUser) => {
     if (!targetUser || String(targetUser.id) === String(currentUser?.id)) return;
-    if (!window.confirm(`Delete account ${targetUser.email}? This action removes user access immediately.`)) return;
+    if (!window.confirm(`Permanently delete ${targetUser.email} (${ROLE_LABELS[targetUser.role] || targetUser.role}) from both the portal database and Supabase Auth? They will be able to register as a new user later.`)) return;
     setError('');
     setMessage('');
     try {
       await adminService.deleteUser(targetUser.id);
       setUsers((current) => current.filter((item) => String(item.id) !== String(targetUser.id)));
       if (editingUser && String(editingUser.id) === String(targetUser.id)) setEditingUser(null);
-      setMessage(`Deleted user account ${targetUser.email}.`);
+      setMessage(`Permanently deleted ${targetUser.email} from database and Supabase Auth.`);
     } catch (err) {
       setError(err.response?.data?.message || err.message || 'Unable to delete user.');
     }
@@ -356,29 +379,91 @@ export function AdminUserManagement() {
             </form>
           )}
 
+          <div className="row g-2 mb-3">
+            <div className="col-sm-4">
+              <div className="card ngo-card p-3 h-100">
+                <div className="small text-muted">Admin &amp; Trust Staff</div>
+                <div className="h4 fw-bold text-ngo-primary mb-0">{staffUsers.length}</div>
+              </div>
+            </div>
+            <div className="col-sm-4">
+              <div className="card ngo-card p-3 h-100">
+                <div className="small text-muted">Registered Donors</div>
+                <div className="h4 fw-bold text-ngo-secondary mb-0">{donorUsers.length}</div>
+              </div>
+            </div>
+            <div className="col-sm-4">
+              <div className="card ngo-card p-3 h-100">
+                <div className="small text-muted">Assistance Applicants</div>
+                <div className="h4 fw-bold text-dark mb-0">{applicantUsers.length}</div>
+              </div>
+            </div>
+          </div>
+
           <div className="card ngo-card p-3">
-            <h5 className="fw-bold text-ngo-primary mb-3">Platform Accounts ({users.length})</h5>
+            <div className="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+              <div className="btn-group btn-group-sm" role="group" aria-label="Account directory separation">
+                <button
+                  type="button"
+                  className={`btn ${directoryTab === 'STAFF' ? 'btn-ngo-primary' : 'btn-outline-secondary'}`}
+                  onClick={() => setDirectoryTab('STAFF')}
+                >
+                  Staff &amp; Admins ({staffUsers.length})
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${directoryTab === 'DONORS' ? 'btn-ngo-primary' : 'btn-outline-secondary'}`}
+                  onClick={() => setDirectoryTab('DONORS')}
+                >
+                  Donors ({donorUsers.length})
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${directoryTab === 'APPLICANTS' ? 'btn-ngo-primary' : 'btn-outline-secondary'}`}
+                  onClick={() => setDirectoryTab('APPLICANTS')}
+                >
+                  Applicants ({applicantUsers.length})
+                </button>
+                <button
+                  type="button"
+                  className={`btn ${directoryTab === 'ALL' ? 'btn-ngo-primary' : 'btn-outline-secondary'}`}
+                  onClick={() => setDirectoryTab('ALL')}
+                >
+                  All ({users.length})
+                </button>
+              </div>
+              <input
+                type="search"
+                className="form-control form-control-sm"
+                style={{ maxWidth: '250px' }}
+                placeholder="Search name, email, phone, ID..."
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+              />
+            </div>
+
             {loadingUsers ? <div className="text-muted py-3">Loading platform accounts…</div> : null}
-            {!loadingUsers && users.length === 0 ? <div className="text-muted py-3">No accounts are available yet.</div> : null}
-            {!loadingUsers && users.length > 0 ? <div className="table-responsive">
+            {!loadingUsers && visibleUsers.length === 0 ? <div className="text-muted py-3">No matching accounts in this directory.</div> : null}
+            {!loadingUsers && visibleUsers.length > 0 ? <div className="table-responsive">
               <table className="table align-middle mb-0">
                 <thead>
                   <tr>
                     <th>Unique ID</th>
                     <th>User</th>
                     <th>Role</th>
-                    <th>Permissions</th>
+                    <th>Access / Scope</th>
                     <th>Status</th>
                     <th>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {users.map((u) => (
+                  {visibleUsers.map((u) => (
                     <tr key={u.id}>
                       <td><code className="small">{u.uniqueId || '—'}</code></td>
                       <td>
                         <div className="fw-semibold">{u.fullName}</div>
                         <div className="small text-muted">{u.email}</div>
+                        {u.phone && <div className="small text-muted">{u.phone}</div>}
                       </td>
                       <td>
                         <span className="badge bg-light text-dark border">{ROLE_LABELS[u.role] || u.role}</span>
@@ -388,7 +473,9 @@ export function AdminUserManagement() {
                           ? 'Full System Access'
                           : u.role === ROLES.TRUST_STAFF
                             ? ((u.permissions || []).length ? `${u.permissions.length} modules` : 'None assigned')
-                            : 'Standard portal'}
+                            : isAdminConsoleRole(u.role)
+                              ? 'Role-scoped Console'
+                              : 'Public Member'}
                       </td>
                       <td>
                         <span className={`badge ${u.active !== false ? 'bg-success' : 'bg-danger'}`}>

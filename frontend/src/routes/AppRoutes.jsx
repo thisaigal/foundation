@@ -74,6 +74,7 @@ const AdminLogin = lazy(() => import('../admin/pages/AdminLogin'));
 const Dashboard = lazy(() => import('../admin/pages/Dashboard'));
 const AdminContent = lazy(() => import('../admin/pages/AdminContent'));
 const AdminReports = lazy(() => import('../admin/pages/AdminReports'));
+const AdminStorage = lazy(() => import('../admin/pages/AdminStorage'));
 
 const AdminUsersAndLogsModule = () => import('../admin/pages/AdminUsersAndLogs');
 const AdminUserManagement = lazyNamed(AdminUsersAndLogsModule, 'AdminUserManagement');
@@ -245,6 +246,7 @@ export default function AppRoutes() {
         <Route path="subscribers" element={<ProtectedRoute allowedRoles={ADMIN_CONSOLE_ROLES} requiredPermission="ENQUIRIES"><AdminSubscribers /></ProtectedRoute>} />
         <Route path="users" element={<ProtectedRoute allowedRoles={[ROLES.SUPER_ADMIN]} requiredPermission="USER_MANAGEMENT"><AdminUserManagement /></ProtectedRoute>} />
         <Route path="audit-logs" element={<ProtectedRoute allowedRoles={[ROLES.SUPER_ADMIN]} requiredPermission="AUDIT_LOGS"><AdminAuditLogs /></ProtectedRoute>} />
+        <Route path="storage" element={<ProtectedRoute allowedRoles={[ROLES.SUPER_ADMIN]} requiredPermission="REPORTS"><AdminStorage /></ProtectedRoute>} />
         <Route path="reports" element={<ProtectedRoute allowedRoles={[ROLES.SUPER_ADMIN]} requiredPermission="REPORTS"><AdminReports /></ProtectedRoute>} />
       </Route>
     </Routes>

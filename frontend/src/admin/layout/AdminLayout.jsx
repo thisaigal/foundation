@@ -51,6 +51,7 @@ const ADMIN_NAV_GROUPS = [
     items: [
       { to: '/admin/users', label: 'Users & Permissions', permission: 'USER_MANAGEMENT' },
       { to: '/admin/audit-logs', label: 'Audit Logs', permission: 'AUDIT_LOGS' },
+      { to: '/admin/storage', label: 'DB & Storage Usage', permission: 'REPORTS', superAdminOnly: true },
       { to: '/admin/reports', label: 'Reports & Export', permission: 'REPORTS', superAdminOnly: true }
     ]
   }

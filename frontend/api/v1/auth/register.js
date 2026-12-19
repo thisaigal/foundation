@@ -1,5 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import {
+  deleteSupabaseAuthUsersByIdentity,
   enforceRateLimit,
   getSupabaseAdmin,
   readJsonBody,
@@ -111,6 +112,9 @@ export default async function handler(req, res) {
     }
 
     enforceRateLimit(req, { keyPrefix: `register-email:${verifiedEmail}`, max: 3, windowMs: 2 * 60 * 1000 });
+
+    // Ensure deleted accounts have no stale auth.users remnant blocking fresh re-registration
+    await deleteSupabaseAuthUsersByIdentity(supabaseAdmin, { email: verifiedEmail });
 
     const origin = String(req.headers.origin || process.env.FRONTEND_URL || 'https://www.thisaigal.org').replace(/\/+$/, '');
     const authClient = createClient(supabaseUrl, publicKey, {

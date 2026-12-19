@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {
+  deleteSupabaseAuthUsersByIdentity,
   getSupabaseAdmin,
   readJsonBody,
   requireAuthorizedAdmin,
@@ -87,6 +88,9 @@ export default async function handler(req, res) {
       if (existing) {
         return res.status(409).json({ message: 'An account with this email already exists.' });
       }
+
+      // Clean up any orphaned Supabase Auth record left over after a prior user deletion
+      await deleteSupabaseAuthUsersByIdentity(supabaseAdmin, { email: verifiedEmail });
 
       const { data: invited, error: inviteErr } = await supabaseAdmin.auth.admin.inviteUserByEmail(verifiedEmail, {
         data: { full_name: fullName, phone: verifiedPhone, role }
@@ -237,22 +241,27 @@ export default async function handler(req, res) {
         return res.status(404).json({ message: 'User account not found.' });
       }
 
+      await deleteSupabaseAuthUsersByIdentity(supabaseAdmin, {
+        supabaseAuthId: target.supabase_auth_id,
+        email: target.email
+      });
+
       const { error: delErr } = await supabaseAdmin.from('users').delete().eq('id', userId);
       if (delErr) throw new Error(delErr.message);
 
-      if (target.supabase_auth_id) {
-        await supabaseAdmin.auth.admin.deleteUser(target.supabase_auth_id).catch(() => {});
+      try {
+        await supabaseAdmin.from('audit_logs').insert({
+          admin_user_id: admin.id,
+          action: 'USER_DELETED_BY_ADMIN',
+          entity_name: 'User',
+          entity_id: null,
+          details: `Permanently deleted account ${target.email} from database and Supabase Auth`
+        });
+      } catch {
+        // Ignore non-critical audit insert failures
       }
 
-      await supabaseAdmin.from('audit_logs').insert({
-        admin_user_id: admin.id,
-        action: 'USER_DELETED_BY_ADMIN',
-        entity_name: 'User',
-        entity_id: userId,
-        details: `Deleted account ${target.email}`
-      });
-
-      return res.status(200).json({ deleted: true, id: userId });
+      return res.status(200).json({ deleted: true, id: userId, email: target.email });
     }
 
     return res.status(405).json({ message: 'Method not allowed' });

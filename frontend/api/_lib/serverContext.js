@@ -126,7 +126,7 @@ export async function verifyRealEmailAddress(email) {
   }
 
   try {
-    const mxRecords = await withTimeout(dns.resolveMx(domain), 3500);
+    const mxRecords = await withTimeout(dns.resolveMx(domain), 1800);
     const hasValidMx = Array.isArray(mxRecords)
       && mxRecords.some((r) => r?.exchange && r.exchange.trim() !== '' && r.exchange.trim() !== '.');
     if (!hasValidMx) {
@@ -147,14 +147,14 @@ export async function verifyRealEmailAddress(email) {
     if (code === 'ENODATA' || code === 'ENODOMAIN' || code === 'EREFUSED') {
       // RFC 5321 allows A/AAAA fallback only when domain itself resolves, never Null MX
       try {
-        const aRecords = await withTimeout(dns.resolve4(domain), 2500);
+        const aRecords = await withTimeout(dns.resolve4(domain), 1200);
         if (Array.isArray(aRecords) && aRecords.length > 0) {
           setCachedDomainValid(domain);
           return clean;
         }
       } catch {
         try {
-          const aaaaRecords = await withTimeout(dns.resolve6(domain), 2500);
+          const aaaaRecords = await withTimeout(dns.resolve6(domain), 1200);
           if (Array.isArray(aaaaRecords) && aaaaRecords.length > 0) {
             setCachedDomainValid(domain);
             return clean;
@@ -392,6 +392,39 @@ export async function resolveAuthenticatedDbUser(req, supabaseAdmin) {
     return null;
   }
   return null;
+}
+
+export async function deleteSupabaseAuthUsersByIdentity(supabaseAdmin, { supabaseAuthId = null, email = '' } = {}) {
+  const targetEmail = String(email || '').trim().toLowerCase();
+  const idsToDelete = new Set();
+  if (supabaseAuthId) idsToDelete.add(String(supabaseAuthId));
+
+  if (targetEmail) {
+    let page = 1;
+    const perPage = 200;
+    while (page <= 10) {
+      const { data, error } = await supabaseAdmin.auth.admin.listUsers({ page, perPage });
+      if (error || !Array.isArray(data?.users) || data.users.length === 0) break;
+      for (const authUser of data.users) {
+        if (String(authUser?.email || '').trim().toLowerCase() === targetEmail && authUser?.id) {
+          idsToDelete.add(String(authUser.id));
+        }
+      }
+      if (data.users.length < perPage) break;
+      page += 1;
+    }
+  }
+
+  for (const authId of idsToDelete) {
+    const { error } = await supabaseAdmin.auth.admin.deleteUser(authId);
+    if (error) {
+      const msg = String(error.message || '').toLowerCase();
+      if (error.status !== 404 && !msg.includes('not found')) {
+        throw new Error(`Could not remove authentication record: ${error.message}`);
+      }
+    }
+  }
+  return Array.from(idsToDelete);
 }
 
 export function generateGuestUniqueId() {
