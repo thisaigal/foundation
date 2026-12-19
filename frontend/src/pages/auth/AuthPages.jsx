@@ -195,7 +195,7 @@ export function DonorRegisterPage() {
     setSubmitting(true);
     try {
       const res = await registerAccount({ ...form, role: ROLES.DONOR, formStartedAt });
-      if (res?.requiresEmailConfirmation) {
+      if (res?.requiresEmailConfirmation || (!res?.token && res?.message)) {
         setNotice(res.message);
         return;
       }
@@ -319,7 +319,7 @@ export function ApplicantRegisterPage() {
     setSubmitting(true);
     try {
       const res = await registerAccount({ ...form, role: ROLES.ASSISTANCE_APPLICANT, formStartedAt });
-      if (res?.requiresEmailConfirmation) {
+      if (res?.requiresEmailConfirmation || (!res?.token && res?.message)) {
         setNotice(res.message);
         return;
       }

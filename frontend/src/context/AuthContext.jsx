@@ -486,8 +486,8 @@ export function AuthProvider({ children }) {
         ? authService.registerApplicant(regPayload)
         : authService.registerDonor(regPayload);
       const data = await apiCall;
-      if (data?.requiresEmailConfirmation) {
-        recordAudit('USER_REGISTERED_PENDING_EMAIL', 'User', `Registered ${safeRole} account awaiting email confirmation.`, { email: cleanEmail, role: safeRole });
+      if (data?.requiresEmailConfirmation || (!data?.token && data?.message)) {
+        recordAudit('USER_REGISTERED', 'User', `Registered ${safeRole} account (${cleanEmail}).`, { email: cleanEmail, role: safeRole });
         return data;
       }
       const normalized = persistSession(data, data.token);
