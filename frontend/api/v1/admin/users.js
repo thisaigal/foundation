@@ -3,7 +3,9 @@ import {
   getSupabaseAdmin,
   readJsonBody,
   requireAuthorizedAdmin,
-  sendError
+  sendError,
+  validateMandatoryPhone,
+  verifyRealEmailAddress
 } from '../../_lib/serverContext.js';
 
 function mapDbUser(row) {
@@ -62,9 +64,11 @@ export default async function handler(req, res) {
       const role = String(body.role || 'TRUST_STAFF').trim().toUpperCase();
       const permissions = Array.isArray(body.permissions) ? body.permissions : [];
 
-      if (fullName.length < 2 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-        return res.status(400).json({ message: 'Valid full name and email are required.' });
+      if (fullName.length < 2) {
+        return res.status(400).json({ message: 'Valid full name is required.' });
       }
+      const verifiedEmail = await verifyRealEmailAddress(email);
+      const verifiedPhone = validateMandatoryPhone(phone);
 
       const { data: roleRow, error: roleErr } = await supabaseAdmin
         .from('roles')
@@ -78,14 +82,14 @@ export default async function handler(req, res) {
       const { data: existing } = await supabaseAdmin
         .from('users')
         .select('id')
-        .ilike('email', email)
+        .ilike('email', verifiedEmail)
         .maybeSingle();
       if (existing) {
         return res.status(409).json({ message: 'An account with this email already exists.' });
       }
 
-      const { data: invited, error: inviteErr } = await supabaseAdmin.auth.admin.inviteUserByEmail(email, {
-        data: { full_name: fullName, phone, role }
+      const { data: invited, error: inviteErr } = await supabaseAdmin.auth.admin.inviteUserByEmail(verifiedEmail, {
+        data: { full_name: fullName, phone: verifiedPhone, role }
       });
       if (inviteErr) {
         return res.status(400).json({ message: inviteErr.message || 'Could not invite user via Supabase Auth.' });
@@ -104,7 +108,7 @@ export default async function handler(req, res) {
           .from('users')
           .update({
             full_name: fullName,
-            phone: phone || null,
+            phone: verifiedPhone,
             role_id: roleRow.id,
             permissions: permStr,
             active: true
@@ -121,8 +125,8 @@ export default async function handler(req, res) {
             supabase_auth_id: supabaseAuthId,
             unique_id: generateMemberId(role),
             full_name: fullName,
-            email,
-            phone: phone || null,
+            email: verifiedEmail,
+            phone: verifiedPhone,
             role_id: roleRow.id,
             permissions: permStr,
             active: true

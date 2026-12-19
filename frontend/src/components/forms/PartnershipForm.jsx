@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { volunteerService } from '../../services/volunteerService';
-import { validateEmail } from '../../utils/security';
+import { validateEmailReason, validatePhone } from '../../utils/security';
 
 export default function PartnershipForm() {
   const { setPartnerships } = useAuth();
@@ -19,8 +19,13 @@ export default function PartnershipForm() {
       setError('Organisation name and contact person are required.');
       return;
     }
-    if (!validateEmail(form.contactEmail)) {
-      setError('Please enter a valid contact email address.');
+    const emailErr = validateEmailReason(form.contactEmail);
+    if (emailErr) {
+      setError(emailErr);
+      return;
+    }
+    if (!validatePhone(form.contactPhone)) {
+      setError('Please enter a valid 10–15 digit contact phone number.');
       return;
     }
     try {
@@ -58,6 +63,10 @@ export default function PartnershipForm() {
           <input type="email" className="form-control" required value={form.contactEmail} onChange={(e) => setForm({ ...form, contactEmail: e.target.value })} />
         </div>
         <div className="col-md-6">
+          <label className="form-label">Contact Phone *</label>
+          <input type="tel" className="form-control" required placeholder="10–15 digit phone" value={form.contactPhone} onChange={(e) => setForm({ ...form, contactPhone: e.target.value })} />
+        </div>
+        <div className="col-md-12">
           <label className="form-label">Partnership Type</label>
           <select className="form-select" value={form.partnershipType} onChange={(e) => setForm({ ...form, partnershipType: e.target.value })}>
             <option>CSR Partnership</option>

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { ROLES, getDefaultDashboardForRole } from '../../utils/rbac';
-import { isSafeInternalRedirect, validateEmail, validatePasswordStrength, validatePhone } from '../../utils/security';
+import { isSafeInternalRedirect, validateEmailReason, validatePasswordStrength, validatePhone } from '../../utils/security';
 
 export function LoginPage() {
   const { loginWithBackend } = useAuth();
@@ -19,9 +19,12 @@ export function LoginPage() {
     setError('');
     const cleanId = email.trim();
     const isUniqueId = /^TC-[A-Z]{3}-\d{4}-[A-Z0-9]+$/i.test(cleanId);
-    if (!validateEmail(cleanId) && !isUniqueId) {
-      setError('Please enter a valid email address or Unique ID (e.g. TC-DNR-2026-...).');
-      return;
+    if (!isUniqueId) {
+      const emailErr = validateEmailReason(cleanId);
+      if (emailErr) {
+        setError('Please enter a real active email address or valid Unique ID (e.g. TC-DNR-2026-...).');
+        return;
+      }
     }
     if (!password) {
       setError('Please enter your password.');
@@ -122,12 +125,13 @@ export function DonorRegisterPage() {
       setError('Please enter your full name.');
       return;
     }
-    if (!validateEmail(form.email)) {
-      setError('Please enter a valid email address.');
+    const emailErr = validateEmailReason(form.email);
+    if (emailErr) {
+      setError(emailErr);
       return;
     }
-    if (form.phone && !validatePhone(form.phone)) {
-      setError('Please enter a valid 10–15 digit phone number.');
+    if (!validatePhone(form.phone)) {
+      setError('Please enter a valid 10–15 digit phone number. Phone number is mandatory.');
       return;
     }
     const pwdError = validatePasswordStrength(form.password);
@@ -186,8 +190,8 @@ export function DonorRegisterPage() {
             <input type="email" className="form-control" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           </div>
           <div className="col-md-6">
-            <label className="form-label fw-semibold">Phone (Optional)</label>
-            <input type="tel" className="form-control" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            <label className="form-label fw-semibold">Phone Number *</label>
+            <input type="tel" className="form-control" required placeholder="10–15 digit phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
           </div>
         </div>
         <div className="row g-3 mb-3">
@@ -241,8 +245,9 @@ export function ApplicantRegisterPage() {
       setError('Please enter your full name.');
       return;
     }
-    if (!validateEmail(form.email)) {
-      setError('Please enter a valid email address.');
+    const emailErr = validateEmailReason(form.email);
+    if (emailErr) {
+      setError(emailErr);
       return;
     }
     if (!validatePhone(form.phone)) {
@@ -301,8 +306,8 @@ export function ApplicantRegisterPage() {
             <input type="email" className="form-control" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
           </div>
           <div className="col-md-6">
-            <label className="form-label fw-semibold">Phone *</label>
-            <input type="tel" className="form-control" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+            <label className="form-label fw-semibold">Phone Number *</label>
+            <input type="tel" className="form-control" required placeholder="10–15 digit phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
           </div>
         </div>
         <div className="row g-3 mb-3">
@@ -359,8 +364,9 @@ export function ForgotPasswordPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
-    if (!validateEmail(email)) {
-      setError('Please enter a valid email address.');
+    const emailErr = validateEmailReason(email);
+    if (emailErr) {
+      setError(emailErr);
       return;
     }
     setSubmitting(true);

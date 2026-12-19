@@ -3,7 +3,9 @@ import {
   enforceRateLimit,
   getSupabaseAdmin,
   readJsonBody,
-  sendError
+  sendError,
+  validateMandatoryPhone,
+  verifyRealEmailAddress
 } from '../../_lib/serverContext.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -85,13 +87,8 @@ export default async function handler(req, res) {
     if (isSuspiciousEmail(email)) {
       return res.status(400).json({ message: 'Please use a valid permanent email address.' });
     }
-    const phoneDigits = phone.replace(/\D/g, '');
-    if (safeRole === 'ASSISTANCE_APPLICANT' && (phoneDigits.length < 10 || phoneDigits.length > 15)) {
-      return res.status(400).json({ message: 'A valid 10–15 digit phone number is required.' });
-    }
-    if (phone && (phoneDigits.length < 10 || phoneDigits.length > 15 || /^(\d)\1{7,}$/.test(phoneDigits))) {
-      return res.status(400).json({ message: 'Please enter a valid phone number.' });
-    }
+    const verifiedEmail = await verifyRealEmailAddress(email);
+    const verifiedPhone = validateMandatoryPhone(phone);
     if (password.length < 8 || password.length > 128 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
       return res.status(400).json({ message: 'Password must be 8–128 characters with at least one letter and one number.' });
     }
@@ -106,7 +103,7 @@ export default async function handler(req, res) {
     const existing = await supabaseAdmin
       .from('users')
       .select('id')
-      .ilike('email', email)
+      .ilike('email', verifiedEmail)
       .maybeSingle();
 
     if (existing.data) {
@@ -119,13 +116,13 @@ export default async function handler(req, res) {
     });
 
     const { data, error } = await authClient.auth.signUp({
-      email,
+      email: verifiedEmail,
       password,
       options: {
         emailRedirectTo: `${origin}/login`,
         data: {
           full_name: fullName,
-          phone,
+          phone: verifiedPhone,
           role: safeRole
         }
       }

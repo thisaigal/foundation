@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { ROLE_LABELS, ROLES, STAFF_PERMISSIONS } from '../../utils/rbac';
-import { validateEmail } from '../../utils/security';
+import { validateEmail, validatePhone } from '../../utils/security';
 import { adminService } from '../../services/adminService';
 import { supabaseDataService } from '../../services/supabaseDataService';
 
@@ -93,7 +93,11 @@ export function AdminUserManagement() {
       return;
     }
     if (!validateEmail(form.email)) {
-      setError('Enter a valid email address.');
+      setError('Enter a valid active email address.');
+      return;
+    }
+    if (!validatePhone(form.phone)) {
+      setError('Enter a valid 10–15 digit phone number.');
       return;
     }
     setSubmitting(true);
@@ -130,6 +134,14 @@ export function AdminUserManagement() {
     setError('');
     setMessage('');
     try {
+      if (String(editingUser.fullName || '').trim().length < 2) {
+        setError('Full name is required.');
+        return;
+      }
+      if (!validatePhone(editingUser.phone)) {
+        setError('Enter a valid 10–15 digit phone number.');
+        return;
+      }
       let savedUser;
       const updatePayload = {
         fullName: String(editingUser.fullName || '').trim(),
@@ -206,8 +218,8 @@ export function AdminUserManagement() {
                 </label>
               </div>
               <div className="col-sm-5">
-                <label className="form-label small fw-semibold w-100">Phone
-                  <input className="form-control mt-1" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                <label className="form-label small fw-semibold w-100">Phone *
+                  <input type="tel" className="form-control mt-1" required placeholder="10–15 digits" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
                 </label>
               </div>
             </div>

@@ -3,7 +3,8 @@ import {
   enforceRateLimit,
   getSupabaseAdmin,
   readJsonBody,
-  sendError
+  sendError,
+  verifyRealEmailAddress
 } from '../../_lib/serverContext.js';
 
 function getSupabasePublicKey() {
@@ -37,21 +38,28 @@ export default async function handler(req, res) {
     }
 
     const supabaseAdmin = getSupabaseAdmin();
-    const isEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(identifier);
+    const looksLikeEmail = identifier.includes('@');
+
+    if (looksLikeEmail) {
+      await verifyRealEmailAddress(identifier);
+    }
 
     let profileQuery = supabaseAdmin
       .from('users')
       .select('id, supabase_auth_id, unique_id, full_name, email, phone, permissions, active, role:roles(name)');
 
-    profileQuery = isEmail
+    profileQuery = looksLikeEmail
       ? profileQuery.ilike('email', identifier.toLowerCase())
       : profileQuery.ilike('unique_id', identifier.toUpperCase());
 
     const { data: profile } = await profileQuery.maybeSingle();
-    const emailToSignIn = isEmail ? identifier.toLowerCase() : profile?.email;
+    const emailToSignIn = looksLikeEmail ? identifier.toLowerCase() : profile?.email;
 
     if (!emailToSignIn) {
-      return res.status(401).json({ message: 'Invalid email / Unique ID or password.' });
+      return res.status(401).json({ message: 'No active account found for that email or Unique ID.' });
+    }
+    if (!looksLikeEmail) {
+      await verifyRealEmailAddress(emailToSignIn);
     }
     if (profile && profile.active === false) {
       return res.status(403).json({ message: 'This account has been deactivated by an administrator.' });
@@ -73,7 +81,15 @@ export default async function handler(req, res) {
         entity_id: profile?.id || null,
         details: `Failed sign-in attempt for ${emailToSignIn.toLowerCase()}`
       }).catch(() => {});
+      const errMsg = String(authErr?.message || '').toLowerCase();
+      if (errMsg.includes('confirm')) {
+        return res.status(403).json({ message: 'Please confirm your real email address via the verification link before signing in.' });
+      }
       return res.status(401).json({ message: 'Invalid email / Unique ID or password.' });
+    }
+
+    if (!authData.user.email_confirmed_at) {
+      return res.status(403).json({ message: 'Your email address is not verified yet. Please confirm it before signing in.' });
     }
 
     await supabaseAdmin.from('audit_logs').insert({

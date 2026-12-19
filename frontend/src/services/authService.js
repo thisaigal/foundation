@@ -61,54 +61,53 @@ export const authService = {
   async login(identifier, password) {
     const clean = String(identifier || '').trim();
 
-    if (isSupabaseConfigured && supabase && isEmail(clean)) {
-      try {
+    try {
+      const { data } = await api.post('/auth/login', { email: clean, password });
+      if (isSupabaseConfigured && supabase && data?.token && data?.refreshToken) {
+        try {
+          await supabase.auth.setSession({
+            access_token: data.token,
+            refresh_token: data.refreshToken
+          });
+        } catch {
+          // Ignore if session hydration fails; token is persisted below
+        }
+      }
+      const safeUser = sanitizeUserForSession(data);
+      saveSession(safeUser, data.token);
+      return safeUser;
+    } catch (backendErr) {
+      const status = backendErr?.response?.status;
+      if (status === 400 || status === 401 || status === 403 || status === 429) {
+        throw backendErr;
+      }
+
+      // Fall back to direct Supabase auth only when /api/v1/auth/login endpoint itself is unavailable
+      if (isSupabaseConfigured && supabase && isEmail(clean)) {
         const { data, error } = await supabase.auth.signInWithPassword({
           email: clean.toLowerCase(),
           password
         });
         if (!error && data?.user && data?.session) {
+          if (!data.user.email_confirmed_at) {
+            await supabase.auth.signOut().catch(() => {});
+            const err = new Error('Please confirm your email address before signing in.');
+            err.response = { status: 403, data: { message: err.message } };
+            throw err;
+          }
           const safeUser = await resolveSupabaseUserProfile(data.user, data.session.access_token);
           saveSession(safeUser, data.session.access_token);
           return safeUser;
         }
-        if (error && !error.message?.toLowerCase().includes('fetch')) {
-          // If Supabase explicitly rejected credentials, still check Spring Boot for migrated legacy BCrypt users
-          try {
-            const { data: apiData } = await api.post('/auth/login', { email: clean, password });
-            const safeUser = sanitizeUserForSession(apiData);
-            saveSession(safeUser, apiData.token);
-            return safeUser;
-          } catch (backendErr) {
-            if (backendErr?.response?.status === 401 || backendErr?.response?.status === 403) {
-              throw backendErr;
-            }
-            const err = new Error(error.message || 'Invalid credentials.');
-            err.response = { status: 401, data: { message: error.message } };
-            throw err;
-          }
-        }
-      } catch (err) {
-        if (err?.response?.status === 401 || err?.response?.status === 403 || err?.message?.includes('deactivated')) {
+        if (error) {
+          const err = new Error(error.message || 'Invalid credentials.');
+          err.response = { status: 401, data: { message: error.message } };
           throw err;
         }
       }
-    }
 
-    const { data } = await api.post('/auth/login', { email: clean, password });
-    if (isSupabaseConfigured && supabase && data?.token && data?.refreshToken) {
-      try {
-        await supabase.auth.setSession({
-          access_token: data.token,
-          refresh_token: data.refreshToken
-        });
-      } catch {
-        // Ignore if session hydration fails; token is persisted below
-      }
+      throw backendErr;
     }
-    const safeUser = sanitizeUserForSession(data);
-    saveSession(safeUser, data.token);
-    return safeUser;
   },
 
   async registerWithServerOrSupabase(payload, role) {

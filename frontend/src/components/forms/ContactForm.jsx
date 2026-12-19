@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { useAuth } from '../../context/AuthContext';
 import { volunteerService } from '../../services/volunteerService';
-import { validateEmail, validatePhone } from '../../utils/security';
+import { validateEmailReason, validatePhone } from '../../utils/security';
 
 export default function ContactForm() {
   const { setEnquiries } = useAuth();
@@ -17,12 +17,13 @@ export default function ContactForm() {
       setError('Please enter your name.');
       return;
     }
-    if (!validateEmail(form.email)) {
-      setError('Please enter a valid email address.');
+    const emailErr = validateEmailReason(form.email);
+    if (emailErr) {
+      setError(emailErr);
       return;
     }
-    if (form.phone && !validatePhone(form.phone)) {
-      setError('Please enter a valid 10-15 digit phone number.');
+    if (!validatePhone(form.phone)) {
+      setError('Please enter a valid 10–15 digit phone number.');
       return;
     }
     if (form.message.trim().length < 5) {
@@ -60,8 +61,8 @@ export default function ContactForm() {
           <input type="email" className="form-control" required value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })} />
         </div>
         <div className="col-md-6">
-          <label className="form-label">Phone</label>
-          <input className="form-control" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+          <label className="form-label">Phone Number *</label>
+          <input type="tel" className="form-control" required placeholder="10–15 digit phone" value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
         </div>
         <div className="col-md-6">
           <label className="form-label">Subject</label>

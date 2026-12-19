@@ -1,5 +1,149 @@
 import crypto from 'node:crypto';
+import dns from 'node:dns/promises';
 import { createClient } from '@supabase/supabase-js';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i;
+const DISPOSABLE_OR_FAKE_DOMAINS = new Set([
+  'mailinator.com',
+  'tempmail.com',
+  'temp-mail.org',
+  'guerrillamail.com',
+  '10minutemail.com',
+  'yopmail.com',
+  'trashmail.com',
+  'throwawaymail.com',
+  'sharklasers.com',
+  'getnada.com',
+  'dispostable.com',
+  'maildrop.cc',
+  'fakeinbox.com',
+  'example.com',
+  'example.org',
+  'example.net',
+  'test.com',
+  'localhost',
+  'invalid',
+  'fake.com'
+]);
+
+const TYPO_DOMAINS = new Map([
+  ['gamil.com', 'gmail.com'],
+  ['gmial.com', 'gmail.com'],
+  ['gnail.com', 'gmail.com'],
+  ['gmaill.com', 'gmail.com'],
+  ['yaho.com', 'yahoo.com'],
+  ['yahooo.com', 'yahoo.com'],
+  ['hotmal.com', 'hotmail.com'],
+  ['hotmai.com', 'hotmail.com'],
+  ['outlok.com', 'outlook.com']
+]);
+
+function withTimeout(promise, ms) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(Object.assign(new Error('DNS lookup timed out'), { code: 'ETIMEOUT' })), ms))
+  ]);
+}
+
+export function validateMandatoryPhone(phone) {
+  const clean = String(phone || '').trim();
+  const digits = clean.replace(/\D/g, '');
+  if (digits.length < 10 || digits.length > 15 || /^(\d)\1{7,}$/.test(digits)) {
+    const err = new Error('A valid 10–15 digit phone number is mandatory.');
+    err.statusCode = 400;
+    throw err;
+  }
+  return clean;
+}
+
+export async function verifyRealEmailAddress(email) {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean || clean.length > 254 || !EMAIL_RE.test(clean)) {
+    const err = new Error('Please enter a valid active email address.');
+    err.statusCode = 400;
+    throw err;
+  }
+  const [localPart, domain] = clean.split('@');
+  if (
+    !localPart
+    || !domain
+    || localPart.length > 64
+    || localPart.startsWith('.')
+    || localPart.endsWith('.')
+    || localPart.includes('..')
+    || domain.includes('..')
+  ) {
+    const err = new Error('Please enter a valid active email address.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (TYPO_DOMAINS.has(domain)) {
+    const err = new Error(`That email domain looks mistyped (${domain}). Did you mean @${TYPO_DOMAINS.get(domain)}?`);
+    err.statusCode = 400;
+    throw err;
+  }
+  if (DISPOSABLE_OR_FAKE_DOMAINS.has(domain)) {
+    const err = new Error('Disposable, placeholder, or non-existent email domains are not allowed.');
+    err.statusCode = 400;
+    throw err;
+  }
+  const dotCount = (localPart.match(/\./g) || []).length;
+  if ((domain === 'gmail.com' || domain === 'googlemail.com') && dotCount >= 4) {
+    const err = new Error('Please use a valid permanent email address.');
+    err.statusCode = 400;
+    throw err;
+  }
+  if (dotCount >= 6) {
+    const err = new Error('Please use a valid permanent email address.');
+    err.statusCode = 400;
+    throw err;
+  }
+
+  try {
+    const mxRecords = await withTimeout(dns.resolveMx(domain), 3500);
+    const hasValidMx = Array.isArray(mxRecords)
+      && mxRecords.some((r) => r?.exchange && r.exchange.trim() !== '' && r.exchange.trim() !== '.');
+    if (!hasValidMx) {
+      const err = new Error(`The email domain "${domain}" cannot receive mail. Please enter a real email address.`);
+      err.statusCode = 400;
+      throw err;
+    }
+    return clean;
+  } catch (dnsErr) {
+    if (dnsErr?.statusCode === 400) throw dnsErr;
+    const code = String(dnsErr?.code || '');
+    if (code === 'ENOTFOUND' || code === 'NXDOMAIN') {
+      const err = new Error(`The email domain "${domain}" does not exist. Please enter a real active email address.`);
+      err.statusCode = 400;
+      throw err;
+    }
+    if (code === 'ENODATA' || code === 'ENODOMAIN' || code === 'EREFUSED') {
+      // RFC 5321 allows A/AAAA fallback only when domain itself resolves, never Null MX
+      try {
+        const aRecords = await withTimeout(dns.resolve4(domain), 2500);
+        if (Array.isArray(aRecords) && aRecords.length > 0) return clean;
+      } catch {
+        try {
+          const aaaaRecords = await withTimeout(dns.resolve6(domain), 2500);
+          if (Array.isArray(aaaaRecords) && aaaaRecords.length > 0) return clean;
+        } catch {
+          // fall through to reject
+        }
+      }
+      const err = new Error(`The email domain "${domain}" does not exist or cannot receive mail.`);
+      err.statusCode = 400;
+      throw err;
+    }
+    // Transient resolver timeout: fail closed unless domain uses established major mail providers
+    const trustedProviders = new Set(['gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com', 'yahoo.com', 'icloud.com', 'proton.me', 'protonmail.com', 'zoho.com']);
+    if (!trustedProviders.has(domain)) {
+      const err = new Error(`Could not verify email domain "${domain}". Please check your email address and try again.`);
+      err.statusCode = 400;
+      throw err;
+    }
+    return clean;
+  }
+}
 
 export function getSupabaseAdmin() {
   const url = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();

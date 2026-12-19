@@ -5,7 +5,9 @@ import {
   getSupabaseAdmin,
   readJsonBody,
   resolveAuthenticatedDbUser,
-  sendError
+  sendError,
+  validateMandatoryPhone,
+  verifyRealEmailAddress
 } from '../../_lib/serverContext.js';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -51,13 +53,8 @@ export default async function handler(req, res) {
     if (donorName.length < 2) {
       return res.status(400).json({ message: 'Donor full name is required.' });
     }
-    if (!EMAIL_RE.test(donorEmail)) {
-      return res.status(400).json({ message: 'Valid donor email is required.' });
-    }
-    const phoneDigits = donorPhone.replace(/\D/g, '');
-    if (!PHONE_RE.test(donorPhone) || phoneDigits.length < 10 || phoneDigits.length > 15) {
-      return res.status(400).json({ message: 'Valid 10-15 digit phone number is required.' });
-    }
+    const verifiedDonorEmail = await verifyRealEmailAddress(donorEmail);
+    const verifiedDonorPhone = validateMandatoryPhone(donorPhone);
     if (!Number.isFinite(amount) || amount < 1) {
       return res.status(400).json({ message: 'Valid donation amount (minimum ₹1) is required.' });
     }
@@ -100,7 +97,7 @@ export default async function handler(req, res) {
     }
 
     const isOwnerAuthenticated = Boolean(
-      authUser?.email && authUser.email.toLowerCase() === donorEmail
+      authUser?.email && authUser.email.toLowerCase() === verifiedDonorEmail
     );
     const parsedAuthUserId = Number(authUser?.id);
     const donorUserId = isOwnerAuthenticated && Number.isInteger(parsedAuthUserId) && parsedAuthUserId > 0
@@ -112,7 +109,7 @@ export default async function handler(req, res) {
       const priorOwned = await supabaseAdmin
         .from('donations')
         .select('donor_unique_id')
-        .ilike('donor_email', donorEmail)
+        .ilike('donor_email', verifiedDonorEmail)
         .not('donor_unique_id', 'is', null)
         .order('created_at', { ascending: false })
         .limit(1)
@@ -131,8 +128,8 @@ export default async function handler(req, res) {
         programme_id: validProgrammeId,
         donor_unique_id: donorUniqueId,
         donor_name: donorName,
-        donor_email: donorEmail,
-        donor_phone: donorPhone,
+        donor_email: verifiedDonorEmail,
+        donor_phone: verifiedDonorPhone,
         amount: Number(amount.toFixed(2)),
         frequency,
         purpose: resolvedPurpose,

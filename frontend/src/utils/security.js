@@ -77,13 +77,66 @@ export async function verifySecret(secret, salt, expectedHash) {
   return constantTimeEqual(computed, expectedHash);
 }
 
+const DISPOSABLE_EMAIL_DOMAINS = new Set([
+  'mailinator.com',
+  'tempmail.com',
+  'temp-mail.org',
+  'guerrillamail.com',
+  '10minutemail.com',
+  'yopmail.com',
+  'trashmail.com',
+  'throwawaymail.com',
+  'sharklasers.com',
+  'getnada.com',
+  'dispostable.com',
+  'maildrop.cc',
+  'fakeinbox.com',
+  'example.com',
+  'example.org',
+  'example.net',
+  'test.com',
+  'invalid',
+  'localhost'
+]);
+
+const TYPO_EMAIL_DOMAINS = new Map([
+  ['gamil.com', 'gmail.com'],
+  ['gmial.com', 'gmail.com'],
+  ['gnail.com', 'gmail.com'],
+  ['gmaill.com', 'gmail.com'],
+  ['yaho.com', 'yahoo.com'],
+  ['yahooo.com', 'yahoo.com'],
+  ['hotmal.com', 'hotmail.com'],
+  ['hotmai.com', 'hotmail.com'],
+  ['outlok.com', 'outlook.com']
+]);
+
+export function validateEmailReason(email) {
+  const clean = String(email || '').trim().toLowerCase();
+  if (!clean || clean.length > 254 || !/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(clean)) {
+    return 'Please enter a valid active email address.';
+  }
+  const [localPart, domain] = clean.split('@');
+  if (!localPart || !domain || localPart.length > 64 || localPart.startsWith('.') || localPart.endsWith('.') || localPart.includes('..') || domain.includes('..')) {
+    return 'Please enter a valid active email address.';
+  }
+  if (TYPO_EMAIL_DOMAINS.has(domain)) {
+    return `That email domain looks mistyped (${domain}). Did you mean @${TYPO_EMAIL_DOMAINS.get(domain)}?`;
+  }
+  if (DISPOSABLE_EMAIL_DOMAINS.has(domain)) {
+    return 'Disposable, placeholder, or non-existent email domains are not allowed. Please enter your real email address.';
+  }
+  return '';
+}
+
 export function validateEmail(email) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(email || '').trim());
+  return validateEmailReason(email) === '';
 }
 
 export function validatePhone(phone) {
   const digits = String(phone || '').replace(/\D/g, '');
-  return digits.length >= 10 && digits.length <= 15;
+  if (digits.length < 10 || digits.length > 15) return false;
+  return !/^(\d)\1{7,}$/.test(digits);
 }
 
 export function validatePasswordStrength(password) {

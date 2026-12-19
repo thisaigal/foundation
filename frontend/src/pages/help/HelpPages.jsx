@@ -253,8 +253,8 @@ export function RequestAssistance() {
       setError('Please enter a valid 10–15 digit phone number so the trust coordinator can reach you.');
       return;
     }
-    if (form.email && !validateEmail(form.email)) {
-      setError('Please enter a valid email address.');
+    if (!validateEmail(form.email)) {
+      setError('Please enter a valid active email address.');
       return;
     }
     if (!form.district.trim() || !form.situation.trim() || !form.whyHelp.trim() || !form.helpType.trim()) {
@@ -339,7 +339,7 @@ export function RequestAssistance() {
               <div className="col-md-6"><label className="form-label">Full name *<input className="form-control" required value={form.fullName} onChange={(e) => update('fullName', e.target.value)} /></label></div>
               <div className="col-md-2"><label className="form-label">Age<input type="number" min="0" className="form-control" value={form.age} onChange={(e) => update('age', e.target.value)} /></label></div>
               <div className="col-md-4"><label className="form-label">Phone number *<input className="form-control" required value={form.phone} onChange={(e) => update('phone', e.target.value)} /></label></div>
-              <div className="col-md-6"><label className="form-label">Email<input type="email" className="form-control" value={form.email} onChange={(e) => update('email', e.target.value)} /></label></div>
+              <div className="col-md-6"><label className="form-label">Email *<input type="email" className="form-control" required value={form.email} onChange={(e) => update('email', e.target.value)} /></label></div>
               <div className="col-md-6"><label className="form-label">District *<input className="form-control" required value={form.district} onChange={(e) => update('district', e.target.value)} /></label></div>
               <div className="col-12"><label className="form-label">Address (kept private)<textarea className="form-control" rows="2" value={form.address} onChange={(e) => update('address', e.target.value)} /></label></div>
             </div>

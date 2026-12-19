@@ -412,7 +412,8 @@ export function AuthProvider({ children }) {
       }
       return normalized;
     } catch (err) {
-      if (err?.response?.status === 401 || err?.response?.status === 403) {
+      const errStatus = err?.response?.status;
+      if (errStatus === 400 || errStatus === 401 || errStatus === 403 || errStatus === 429) {
         registerFailedAttempt(loginAttemptsRef, cleanIdentifier, 'login', 'Auth');
         recordAudit('LOGIN_FAILED', 'Auth', `Failed login attempt for ${cleanIdentifier}.`, { email: cleanIdentifier, role: ROLES.PUBLIC_VISITOR });
         throw new Error(err?.response?.data?.message || 'Invalid credentials.');
@@ -487,7 +488,8 @@ export function AuthProvider({ children }) {
       recordAudit('USER_REGISTERED', 'User', `Registered ${safeRole} account via backend.`, normalized);
       return normalized;
     } catch (err) {
-      if (err?.response?.status === 400 || err?.response?.status === 409) {
+      const regStatus = err?.response?.status;
+      if (regStatus === 400 || regStatus === 409 || regStatus === 429) {
         throw new Error(err?.response?.data?.message || 'Unable to register with those details.');
       }
       if (!ENABLE_LOCAL_DEMO) {
